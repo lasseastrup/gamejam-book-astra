@@ -1,0 +1,445 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>One More Time · A movable book</title>
+<style>
+*{box-sizing:border-box;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+body{margin:0;overflow:hidden;background:#160e10;color:#fff4cd;font-family:Georgia,serif}
+#stage{position:absolute;width:1600px;height:900px;left:50%;top:50%;overflow:hidden;background:radial-gradient(ellipse at 30% 42%,#e0ab70aa,transparent 58%),repeating-linear-gradient(99deg,#401e1233 0px,transparent 3px 14px,#febc7119 21px,transparent 32px 65px),repeating-linear-gradient(99deg,#442112 0,#824428 4px,#985734 9px,#995831 240px,#794024 283px,#452216 286px)}
+#wood,#light,#grain,#dust{position:absolute;inset:0;pointer-events:none}
+#wood{opacity:.55;mix-blend-mode:overlay}
+#light{background:linear-gradient(116deg,#ffdfa877 0 17%,transparent 18% 21%,#ffda9160 22% 40%,transparent 41%),linear-gradient(9deg,transparent 45%,#22121244 46% 52%,transparent 53%);filter:blur(19px)}
+#stage:after{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 75% 78% at 48% 51%,transparent 48%,#180a0bbb),linear-gradient(#1b0e11cc,transparent 23%);z-index:3}
+#grain{z-index:4;opacity:.19;mix-blend-mode:overlay}
+#room{position:absolute;inset:0;perspective:2200px;perspective-origin:50% 50%}
+#book,.hinge,.row{position:absolute;transform-style:preserve-3d}
+#book{width:1200px;height:730px;left:200px;top:201px}
+.sheet,.board,.leaf{position:absolute;inset:0;background:linear-gradient(90deg,#ffebc4,#fff6db 36%,#eddbbc 47%,#ad8360 49.8%,#876049 50%,#dbc49f 51%,#fdf1cf 55%,#fff5d8 80%,#edd5a7);border-radius:14px;box-shadow:inset 0 0 16px #a976403b}
+.board{background:#193e42;inset:-14px;box-shadow:0 10px #0e292c,6px 25px 35px #220e0dcc,18px 48px 80px #33151099}
+.sheet{box-shadow:0 4px #b99869,0 7px #ffe4ad,0 9px #cba777,0 13px #ffe6b9,0 16px #ab8459,0 21px #e6c891}
+.leaf{width:600px;left:600px;transform-origin:left center;background:linear-gradient(90deg,#b1936b,#fff1ce 9%,#ffe8bd);box-shadow:4px 8px 22px #4920174d}
+.row{height:0;transform-origin:0 0;pointer-events:none}
+.flat,.part{position:absolute;pointer-events:none}
+.part{transform-origin:bottom center;filter:drop-shadow(1px 3px 0 #b18a62) drop-shadow(7px 8px 5px #36150c44)}
+svg{display:block;overflow:visible}
+.grip{position:absolute;border:0;cursor:grab;pointer-events:auto;background:#bb4334;color:#ffedc8;box-shadow:inset 0 0 0 4px #9d3324,inset 0 0 0 7px #ffcf8d88,0 4px #812f20,3px 9px 10px #32180f75;border-radius:20px;font:bold 55px Georgia;display:grid;place-items:center}
+.grip:before{content:'';position:absolute;inset:-14px}
+.grip:active{cursor:grabbing}
+.grip:focus-visible,button:focus-visible{outline:6px solid gold}
+.corner{position:absolute;width:156px;height:168px;background:linear-gradient(137deg,transparent 52%,#6e411e55 64%,#fff8df 65%,#d1af80 84%,#ffedcd 85%);border:0;right:0;bottom:0;cursor:grab;border-radius:10px}
+.back{left:0;transform:scaleX(-1)}
+.glow{animation:glow 1.7s ease-in-out infinite alternate}
+@keyframes glow{to{filter:drop-shadow(0 0 20px #ffc44b) brightness(1.35)}}
+#caption{position:absolute;top:8px;left:164px;width:1272px;height:135px;text-align:center;font:italic 42px/1.16 Georgia;display:grid;place-content:center;z-index:6;text-shadow:0 2px 6px #170805,0 0 24px #29120b;pointer-events:none;transition:opacity .28s}
+#sound{position:absolute;z-index:8;right:30px;top:24px;width:84px;height:84px;background:#1a110e66;border:1px solid #ffe9bb66;border-radius:50%;color:inherit;cursor:pointer}
+#tip{position:absolute;z-index:6;bottom:19px;width:100%;text-align:center;pointer-events:none;letter-spacing:2px;font:italic 29px Georgia;text-shadow:0 1px 6px black}
+#rotate{display:none}@media(orientation:portrait){#rotate{display:block;position:fixed;bottom:14%;width:100%;text-align:center;font:italic 18px Georgia}}
+#dust{z-index:5}#dust i{position:absolute;border-radius:50%;background:#ffefb5;animation:drift 12s infinite alternate ease-in-out}
+@keyframes drift{from{opacity:.08}to{transform:translate(54px,-110px);opacity:.64}}
+</style>
+<div id="stage"><div id="wood"></div><div id="light"></div><div id="still"></div>
+<div id="room"><div id="book"></div></div><div id="grain"></div><div id="dust"></div>
+<div id="caption" aria-live="polite"></div><button id="sound" aria-label="Toggle voice and sound"></button><div id="tip"></div></div><div id="rotate">Turn your phone sideways to open the book</div>
+<script>
+'use strict'
+const $=id=>document.getElementById(id),B=$('book'),pi=Math.PI,clamp=x=>Math.max(0,Math.min(1,x)),S=Math.sin,C=Math.cos
+let scale
+function resize(){scale=Math.min(innerWidth/1600,innerHeight/900);$('stage').style.transform='translate(-50%,-50%) scale('+scale+')'}
+onresize=resize;resize()
+function el(parent,cls,x,y,w,h,html=''){
+ let e=document.createElement('div');e.className=cls;e.style.cssText='left:'+x+'px;top:'+y+'px;width:'+w+'px;height:'+h+'px';e.innerHTML=html;parent.append(e);return e
+}
+const seq=(n,f)=>Array.from({length:n},(_,i)=>f(i)).join(''),
+svg=(w,h,s)=>'<svg width="100%" height="100%" viewBox="0 0 '+w+' '+h+'">'+s+'</svg>',
+group=(t,s)=>'<g transform="'+t+'">'+s+'</g>',
+at=(x,y,s,k=1,a=0)=>group('translate('+x+' '+y+') rotate('+a+') scale('+k+')',s),
+oval=(x,y,r,h,c)=>'<ellipse cx="'+x+'" cy="'+y+'" rx="'+r+'" ry="'+h+'" fill="'+c+'"/>',
+dot=(x,y,r,c)=>oval(x,y,r,r,c),
+box=(x,y,w,h,c,r=0)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+r+'" fill="'+c+'"/>',
+path=(d,c,l='none',w=1)=>'<path d="'+d+'" fill="'+c+'" stroke="'+l+'" stroke-width="'+w+'" stroke-linecap="round" stroke-linejoin="round"/>',
+line=(d,c,w)=>path(d,'none',c,w),
+ink='#382832',red='#bf4731',gold='#e9ab40',cream='#fff0c8',blue='#366577',teal='#215457',pink='#ed9977',sage='#8f9e65',skin='#ffbf8f',brown='#763d2e',
+star=(x,y,k,c=cream)=>at(x,y,path('M0 -14Q1 0 10 0Q1 1 0 14Q-1 1 -10 0Q-1 0 0 -14',c),k),
+sprig=(x,y,k,a,c)=>at(x,y,line('M0 0Q-8 -46 5 -96',c,2)+seq(7,i=>at(0,-10-i*11,oval(0,-15,6,16,c),1-i*.05,i%2?54:-54))+dot(5,-96,6,gold),k,a),
+flower=(x,y,k,c)=>at(x,y,seq(6,i=>at(0,0,oval(0,-9,5,9,c),1,i*60))+dot(0,0,6,gold),k),
+noise=(id,f)=>svg(1600,900,'<filter id="'+id+'"><feTurbulence type="fractalNoise" baseFrequency="'+f+'" numOctaves="4" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter><rect width="100%" height="100%" filter="url(#'+id+')"/>')
+$('wood').innerHTML=noise('oak','.31 .004');$('grain').innerHTML=noise('pulp','.64')
+$('dust').innerHTML=seq(66,i=>'<i style="left:'+Math.random()*100+'%;top:'+Math.random()*110+'%;width:'+(2+i%4)+'px;height:'+(2+i%4)+'px;animation-delay:-'+i+'s"></i>')
+// Objects around the binding
+$('still').innerHTML=svg(1600,900,'<g style="filter:drop-shadow(16px 21px 13px #31130ea8)">'+at(1430,105,dot(0,0,142,'#d7c09a')+dot(0,0,133,'#ffefcc')+dot(0,0,121,'#e3ceac')+line('M65 6Q155 -5 144 32T67 45',cream,23)+dot(0,0,95,cream)+dot(0,0,87,'#dcbf99')+dot(0,5,78,'#512611')+dot(0,9,71,'#341d17')+line('M-65 -12Q-51 -54 -14 -59','#b77a48',5),1,30)+at(70,50,seq(15,i=>sprig(0,0,2+i%3*.55,i*11+96,[teal,'#455737',sage][i%3])))+at(1454,584,box(-11,0,22,413,'#d99034')+box(-5,0,7,413,'#ffd578')+path('M-11 0L0 -41L11 0','#e7c696')+path('M-4 -28L0 -41L4 -28',ink),1,23)+at(267,736,seq(3,i=>sprig(0,0,1.4+i*.35,-76+i*23,'#878853'))+flower(-98,-168,2.1,cream)+flower(-143,-50,1.6,cream))+'</g>')
+function shoe(c){return path('M-41 -45L16 -45L19 -15Q81 -17 78 21L-45 21Z',c,ink,3)+line('M-41 18H74',cream,6)+line('M10 -15L21 -4M23 -14L33 -4',cream,4)+dot(-22,-18,6,gold)}
+const foil='#ffdb86'
+function coverArt(){
+ let deco=seq(2,i=>group(i?'translate(600 0) scale(-1 1)':'',sprig(79,316,1.42,-7,'#89aa8f')+sprig(87,245,1.05,29,foil)+sprig(95,170,1.35,48,'#a1baa1')+flower(92,185,1.45,'#e88255')+flower(141,127,1.05,cream)+sprig(92,617,1.54,-8,'#94b9a2')+sprig(94,612,1.25,36,foil)+sprig(212,650,1.38,-65,'#8ebcaa')+flower(114,601,1.65,'#eb7953')+flower(174,637,1,cream)+star(102,377,1.4,foil)))
+ return svg(600,730,box(0,0,600,730,'#153f44',14)+box(6,0,26,730,'#092f36',8)+box(15,0,4,730,'#4e7471')+seq(2,i=>'<rect x="'+(42+i*9)+'" y="'+(29+i*9)+'" width="'+(526-i*18)+'" height="'+(672-i*18)+'" rx="8" fill="none" stroke="'+foil+'" stroke-width="'+(3-i*2)+'"/>')+deco+seq(13,i=>star(163+i*23,108+17*C(i*.93),i==6?1.4:.38,foil))+['One','More','Time'].map((t,i)=>'<text x="304" y="'+(227+i*94)+'" font-size="116" fill="'+foil+'" font-family="Georgia,serif" text-anchor="middle" font-weight="bold" letter-spacing="-6">'+t+'</text>').join('')+star(300,468,1.1,foil)+seq(2,i=>group('translate('+(230+i*139)+' 573) scale('+(i?-1:1)+' 1)',at(0,0,shoe('#b95c37'),1.06)+at(36,-43,shoe('#f1b643'),.59,-8)))+flower(300,650,1.2,'#ee875f'))
+}
+// The paper theatre. Local coordinates are measured from a piece's bottom edge.
+let page=0,rows=[],controls=[],active=null,turning=false,last=0,muted=false
+function part(x,y,w,h,content,angle=56,depth=0){
+ if(y>312&&h>66&&w<335&&page!==7&&x!==746)flat(x-w*.54,y-36,w*1.21,69,oval(w*.6,34,w*.43,20,'#38171138'),2).style.filter='blur(8px)'
+ let r=el(B,'row',x,y,0,0),e=el(r,'part',-w/2,-h,w,h,svg(w,h,content))
+ rows.push({r,angle,depth});r.style.transform='translateZ('+depth+'px) rotateX(-'+angle+'deg)'
+ return e
+}
+function flat(x,y,w,h,s,z=1){let e=el(B,'flat',x,y,w,h,svg(w,h,s));e.style.transform='translateZ('+z+'px)';return e}
+function move(e,x=0,y=0,a=0,k=1){e.style.transform='translate('+x+'px,'+y+'px) rotate('+a+'deg) scale('+k+')'}
+function face(name,age){
+ let dad=name=='Dad',art=name=='Arthur',short=dad||art,old=age>=65,hair=old?'#e7ded0':dad?brown:art?'#573632':name=='June'?'#573435':'#a94325'
+ return (!short?oval(0,0,56,52,hair)+dot(-42,23,19,hair)+dot(40,22,18,hair)+(old?dot(-38,-40,24,hair):''):'')+
+ dot(-42,4,10,pink)+dot(42,4,10,pink)+oval(0,1,44,43,skin)+
+ path('M-44 1Q-58 -51 -8 -51Q43 -58 45 -4Q24 -10 14 -33Q0 -12 -44 1',hair)+
+ seq(5,i=>dot(-33+i*16,-31-9*S(i*.8),13,hair))+
+ seq(2,i=>at(i?20:-20,0,dot(0,2,4,ink)+oval(6,14,9,5,'#ee896b')+line('M-6 -8Q0 -11 5 -9',brown,2)+(art||old?'<circle r="14" cy="3" stroke="'+ink+'" fill="none" stroke-width="2"/>':'')))+
+ (art||old?line('M-6 2H6',ink,2):'')+line('M-8 22Q0 29 9 21',brown,3)+
+ (dad?path('M0 10Q-21 2 -38 24Q-17 32 0 20Q20 32 38 24Q17 2 0 10',hair):'')+oval(0,10,dad?11:5,dad?8:4,pink)+(!short&&!old?flower(35,-28,.72,cream):'')
+}
+function person(x,y,name,age,h,pose='normal',dir=1){
+ const dad=name==='Dad',man=dad||name==='Arthur',dress=dad?'#dca049':man?blue:name==='June'?teal:name==='Olive'?gold:red
+ const width=dad?54:41
+ let leg=seq(2,i=>at(i?23:-23,0,line('M0 139L0 208',man?ink:cream,21)+box(-13,198,36,16,brown,8)))
+ let body=path('M-29 89Q0 78 29 89L'+width+' 169Q0 180 -'+width+' 169Z',dress)+
+ (man?line('M-24 92L-31 160M24 92L31 160',ink,8)+box(-width,155,width*2,15,ink):seq(12,i=>dot(-25+i%4*17,116+Math.floor(i/4)*19,2.7,'#ffd891')))+path('M-20 87Q-6 116 0 93Q9 116 20 87',cream)
+ function arm(i){return at(i*32,104,line('M0 0L9 39',dress,20)+dot(9,43,10,skin),1,pose==='lift'?-i*140:pose==='hold'?i*64:pose==='reach'?-i*72:-i*12)}
+ let e=part(x,y,h*190/224,h,group('translate(95 0) scale('+dir+' 1)',leg+'<g class="torso">'+body+arm(-1)+arm(1)+at(0,54,face(name,age))+'</g>'))
+ e.firstChild.setAttribute('viewBox','0 0 190 224')
+ return e
+}
+function infant(x,y){
+ let e=part(x,y,108,100,oval(54,58,50,37,cream)+line('M12 52Q46 83 92 51',gold,5)+dot(54,38,34,'#ebac45')+dot(54,41,28,skin)+dot(43,38,3,ink)+dot(65,38,3,ink)+'<g class="mouth">'+oval(54,51,7,9,ink)+oval(54,55,5,3,red)+'</g>'+dot(54,5,7,cream))
+ return e
+}
+function tree(x,y,h,c){part(x,y,h*.62,h,path('M73 290L88 53L107 290',brown)+line('M89 213L44 127M96 165L147 84',brown,8)+seq(8,i=>dot(90+39*C(i*2.4),56+i*16,50,i%2?c:'#788c51'))+seq(25,i=>oval(90+63*C(i*2.5),35+i*6,5,9,i%4?'#b3b464':red)),58).querySelector('svg').setAttribute('viewBox','0 0 180 290')}
+function bloom(x,y,k=1){let e=part(x,y,118*k,94*k,sprig(59,95,.83,-29,teal)+sprig(62,95,.8,35,sage)+flower(31,35,1.15,cream)+flower(80,51,1.1,red)+flower(59,24,.85,gold));e.firstChild.setAttribute('viewBox','0 0 118 94')}
+function pane(x,y,night){
+ return at(x,y,box(-8,-9,180,190,brown,6)+box(0,0,164,174,night?'#233359':'#92ccd3')+(night?dot(115,38,24,cream)+dot(105,30,22,'#233359')+seq(13,i=>star(i*33%152,14+i*51%109,.37)):dot(126,46,24,'#ffec9f'))+seq(4,i=>box(5+i*40,137-i%2*20,34,40+i%2*20,night?ink:teal)+path('M'+(i*40)+' '+(137-i%2*20)+'l22 -24l21 24',night?ink:red))+box(78,0,8,174,cream)+box(0,85,164,8,cream)+box(-17,171,198,14,cream,3)+seq(2,i=>group(i?'translate(164 0) scale(-1 1)':'',path('M-11 -7H49Q46 50 14 92L35 160H-14Z',night?'#637da1':'#c96141')+line('M-12 93H16',gold,8))))
+}
+function roomArt(){
+ let night=[1,4,6].includes(page),kitchen=[2,8,11].includes(page),outside=[3,9].includes(page),wall=night?'#395976':kitchen?'#e9b64e':page===10?'#d8a486':'#78a897'
+ flat(32,34,1136,604,box(0,0,1136,600,outside?'#a6ad61':night?'#516579':'#d99d6b',24)+seq(14,i=>line('M'+(i*85)+' 0v600','#38283223',2))+oval(570,354,409,213,night?'#c67356':outside?'#bec171':'#397477')+seq(3,i=>'<ellipse cx="570" cy="354" rx="'+(385-i*12)+'" ry="'+(194-i*10)+'" stroke="#ffe0a6" stroke-width="4" fill="none"/>')+seq(26,i=>star(570+336*C(i*pi/13),354+153*S(i*pi/13),.8)))
+ if(outside){
+ part(600,150,1060,302,box(10,12,1040,290,'#a0d4d3',100)+dot(770,91,60,'#ffdc7f')+seq(3,i=>at(150+i*303,71+25*S(i*4),oval(0,0,65,16,cream)+dot(-21,-10,21,cream)+dot(12,-15,28,cream)))+path('M0 280Q140 67 367 195T702 191T1060 230V302H0','#649b88'))
+ part(600,220,1100,198,seq(12,i=>at(80+i*79,73+24*S(i),box(0,0,64,100,i%2?cream:'#eeb471')+path('M-6 0L32 -39L71 0',i%3?red:blue)+box(12,13,16,23,blue)+box(41,13,14,23,teal)))+path('M0 175Q136 67 416 131T850 125Q1025 86 1100 162V198H0','#889f55'))
+ tree(142,317,320,teal);tree(1036,330,285,'#acaa43')
+ }else{
+ let s=box(0,0,1010,317,wall,10)+seq(41,i=>box(i*25,1,6,311,'#ffedc319'))+seq(90,i=>star(16+i%30*33,33+Math.floor(i/30)*86,.34,'#fff6b749'))+box(0,290,1010,27,night?ink:brown)
+ if(page===4)s+=seq(19,i=>star(i*53+23,45+i*41%99,.8+i%3*.45,i%2?gold:cream))+line('M0 0Q250 200 505 0Q750 200 1010 0',cream,2)+seq(16,i=>at(i*62+30,9+90*Math.abs(S((i+.5)*pi/8)),path('M-19 0H19L0 34Z',[red,cream,gold][i%3])))
+ else if(page!==7)s+=pane(kitchen?421:110,48,night)+at(kitchen?625:806,kitchen?185:72,dot(0,0,52,brown)+dot(0,0,45,cream)+line('M0 -30V0L26 12',ink,5)+seq(12,i=>dot(37*C(i*pi/6),37*S(i*pi/6),3,red)),kitchen?.58:1)
+ if(kitchen)s+=seq(2,j=>at(j?695:23,24,seq(3,i=>at(i*96,0,box(0,0,91,116,'#ffdb78',4)+box(8,9,74,96,'#edb744',3)+dot(76,88,5,brown)))))
+ // The centre crease and folded gussets catch the light from the left.
+ s+=box(494,0,11,317,'#24122811')+box(505,0,8,317,'#ffffe51f')
+ part(600,196,1010,317,s)
+ for(let side of [-1,1]){
+ let wing=part(600+side*507,196,130,317,box(0,0,130,317,wall)+seq(6,i=>box(6+i*22,0,5,317,'#fff6dc25'))+box(0,290,130,27,night?ink:brown)+box(0,0,130,317,side<0?'#53241a44':'#fff4cd30'))
+ wing.style.left=side<0?'-130px':'0';wing.style.transformOrigin=side<0?'right center':'left center';wing.style.transform='rotateY('+(-side*59)+'deg)'
+ wing.parentNode.wing=wing;wing.parentNode.sign=side
+ }
+ 
+ if(kitchen)part(600,252,1020,124,box(0,0,1020,124,'#ffda78')+seq(10,i=>box(i*102+5,9,91,105,'#dfa743',4)+line('M'+(i*102+37)+' 23h26',brown,6))+box(-10,-5,1040,16,brown,4)+at(848,-4,sprig(0,-45,.65,26,teal)+flower(29,-104,1,red)+box(-20,-57,40,57,blue,10)))
+ }
+ seq(2,i=>{bloom(i?1078:116,530,1.17);bloom(i?1000:201,567,.75);return ''})
+}
+const poem=[
+'cMum?|oMm?|cCan we read it again?|oOh, go on then.',
+'In the beginning, there was a woman.|And the woman was furious.|She was eleven minutes old. She had recently been evicted.|It was cold. It was bright. And somebody had put a hat on her.|She had several complaints. She submitted them all at once.|Her father tried singing. He tried walking.|He tried a little something with his knees…',
+'By four, Nell had learned approximately nine hundred words.|She had very little use for eight hundred and ninety-seven of them.|cONE MORE TIME!',
+'There are two kinds of people in this world.|People who know how to ride a bicycle…|and people who are absolutely certain they are about to die.|cDON’T LET GO!|dI won’t!',
+'At sixteen, Nell fell in love with a boy called Arthur.|Arthur had lovely eyes, very large ears…|and considerable difficulty knowing what to do with his hands.|He put them in his pockets. He took them out. He put them back.|A difficult evening for the hands.|aDo you want to dance?|nI don’t know how.|This was a lie.',
+'Arthur and Nell got a little flat with a little kitchen…|and a very big idea of what they were going to do with their lives.|They would go to Paris. Learn Italian. Grow tomatoes.',
+'And then, quite suddenly, there was another furious woman.|June was three months old. Nell hadn’t slept since April.|It was November.|nPlease. Please, please, please.|And then her knees remembered something.',
+'When June was little, she had a wonderful trick.|She could fall asleep in the car twelve seconds before they got home.|Sometimes she even managed it with her eyes open.|And her mother would carry her.|One arm under the knees. One arm round the back.|A little head tucked in just here.',
+'Her father, meanwhile, had become an old man.|Which was a very peculiar thing for somebody’s father to do.|His hands shook. His knees hurt.|His magnificent moustache had gone completely white.|He still took two sugars. Three, if nobody was looking.|dDo you remember?|nUnfortunately.',
+'June grew up. Which was rude.|And had a little girl of her own. Which was extremely kind of her.|cGranny, what’s that?|nWhat’s what?|cThat thing you’re doing with your feet.',
+'Towards the end, the world got smaller.|There was the garden. Then the house. Then the room.|Then the patch of sunlight at the end of the bed.|It was a particularly good patch of sunlight.|There were days when the words wouldn’t come.|They’d be in there somewhere, rattling about like a teaspoon in a drawer.',
+'I have been trying to remember the last thing I said to my grandmother.|People seem to think that’s quite an important thing to remember.|I can’t.|I expect it was something like…|oI’ll put this in the dishwasher.|Or…|oHave you seen my keys?|But I know what we said to each other all our lives.|We said, “Again.” We said, “Go on, then.”|We said, “All right. But this is absolutely, positively…”|“Definitely the very last one.”'
+]
+let audio,speech=window.speechSynthesis,queue=[],talking=false,epoch=0,voices=[]
+function unlock(){
+ try{audio??=new AudioContext();audio.resume()}catch{}
+ voices=speech?.getVoices().filter(v=>v.lang.startsWith('en')).sort((a,b)=>Number(b.lang==='en-GB')-Number(a.lang==='en-GB'))||[]
+}
+function fx(length=.13,freq=870,note=false){
+ if(!audio||muted)return
+ let t=audio.currentTime,g=audio.createGain(),s
+ if(note){s=audio.createOscillator();s.frequency.value=freq}
+ else{let b=audio.createBuffer(1,Math.ceil(length*audio.sampleRate),audio.sampleRate),v=b.getChannelData(0)
+ for(let i=0;i<v.length;i++)v[i]=(Math.random()*2-1)*(.55+.35*S(i*.003))
+ s=audio.createBufferSource();s.buffer=b;let f=audio.createBiquadFilter();f.type='bandpass';f.frequency.value=freq;s.connect(f);f.connect(g)}
+ if(note)s.connect(g)
+ g.connect(audio.destination);g.gain.setValueAtTime(.001,t);g.gain.linearRampToValueAtTime(note?.055:.29,t+.015);g.gain.exponentialRampToValueAtTime(.001,t+length)
+ s.start();s.stop(t+length)
+}
+function silence(){epoch++;queue=[];talking=false;speech?.cancel();$('caption').style.opacity=0}
+function say(str){if(!str)return;let lines=str.split('|');if(queue.join('|').includes(str))return;queue.push(...lines);read()}
+function read(){
+ if(talking||!queue.length)return
+ talking=true
+ let raw=queue.shift(),id=epoch,who=/^[cdnao]/.test(raw)?raw[0]:'v',txt=who==='v'?raw:raw.slice(1),cap=$('caption'),ended=false,timer
+ cap.textContent=txt;cap.style.opacity=1;cap.style.color=who==='v'?'#fff5d8':'#ffdb93'
+ const end=()=>{if(id!==epoch||ended)return;ended=true;clearTimeout(timer);setTimeout(()=>{if(id!==epoch)return;cap.style.opacity=0;setTimeout(()=>{if(id===epoch){talking=false;read()}},310)},420)}
+ let duration=Math.max(1380,txt.length*64)
+ timer=setTimeout(end,duration)
+ if(!muted&&speech&&window.SpeechSynthesisUtterance){
+ let u=new SpeechSynthesisUtterance(txt);u.lang='en-GB';u.rate=who==='c'?1.04:.94;u.pitch=({v:.96,c:1.42,d:.72,a:.88,n:1.15,o:1.02})[who]
+ let voice=voices.find(v=>(who==='d'||who==='a'?/Daniel|George|David|Oliver|James/:/Serena|Kate|Samantha|Hazel|Karen|Moira/).test(v.name))
+ if(voice||voices[0])u.voice=voice||voices[0]
+ u.onstart=()=>{clearTimeout(timer);timer=setTimeout(end,duration*2+2000)};u.onend=end;u.onerror=()=>{};speech.speak(u)
+ }
+}
+function speaker(){
+ $('sound').innerHTML=svg(82,82,path('M17 34H27L41 22V60L27 48H17Z',cream)+line(muted?'M50 33L66 49M66 33L50 49':'M49 32Q57 41 49 50M56 25Q72 41 56 57',cream,4))
+}
+speaker();$('sound').onclick=()=>{unlock();muted=!muted;speaker();if(muted)speech?.cancel()}
+function tween(ms,fn,done=()=>{}){
+ let t=performance.now(),p=page
+ function frame(now){if(page!==p)return;let v=clamp((now-t)/ms);fn(v*v*(3-2*v));if(v<1)requestAnimationFrame(frame);else done()}
+ requestAnimationFrame(frame)
+}
+function control(x,label,icon,update,response,options={}){
+ let {wheel=0,y=664,elastic=false}=options,w=wheel?138:134,h=wheel?138:106
+ const e=el(B,'grip',x-w/2,y-h/2,w,h,icon)
+ e.setAttribute('role','button');e.tabIndex=0;e.setAttribute('aria-label',label)
+ if(!wheel){let tail=el(e,'',19,-94,96,98);tail.style.cssText+=';position:absolute;background:linear-gradient(90deg,#922f20,#bc4736,#993020);z-index:-1;clip-path:inset(100% 0 0);pointer-events:none';e.tail=tail}
+ if(wheel){e.style.borderRadius='50%';e.style.background='repeating-conic-gradient(#154f55 0 7deg,#326e6b 7deg 12deg)';e.style.border='6px dotted #f0c77e'}
+ else flat(x-80,y-62,160,20,box(0,0,160,20,'#633f28',10),5)
+ let val=0,serial=0,count=0,prev=-1,used=false
+ function set(v){
+ val=clamp(v);if(e.tail)e.tail.style.clipPath='inset('+(100-96*val)+'% 0 0)'
+ e.style.transform='translateZ(11px) '+(wheel?'rotate('+val*275+'deg)':'translateY('+val*90+'px)')
+ let step=Math.round(val*(wheel||4))
+ if(prev!==step&&prev>=0){fx(.07,480);if(options.music&&step>0)fx(.29,[260,330,294,392,523][step],true)}
+ prev=step;update(val)
+ }
+ function release(tap,start){
+ let token=++serial,to=tap?(wheel?(val>.99?0:Math.min(1,val+1/wheel)):val>.5?0:1):wheel?Math.round(val*wheel)/wheel:elastic?val:Math.round(val)
+ let from=val,anim=(a,b,ms,end,strength=0)=>tween(ms,t=>{if(serial===token){set(a+(b-a)*t);if(strength)options.launch(strength,t)}},()=>{if(serial===token&&!turning)end()})
+ anim(from,to,tap?(options.ms||720):180,()=>{
+ if(to>.01 && (tap||Math.abs(start-to)>.01)){used=true;response?.(++count,to)}
+ if(options.launch){let strength=to;anim(to,0,930,()=>fx(.12,320),strength)}else if(elastic)anim(to,0,options.returnTime||760,()=>fx(.1,280))
+ })
+ }
+ const c={e,get used(){return used},begin(ev){
+ let start=val;serial++
+ let rect=e.getBoundingClientRect(),cx=rect.x+rect.width/2,cy=rect.y+rect.height/2,angle=Math.atan2(ev.clientY-cy,ev.clientX-cx),radius=Math.hypot(ev.clientX-cx,ev.clientY-cy)
+ return {drag(dx,dy,ev){
+ if(wheel&&radius>14*scale){let a=Math.atan2(ev.clientY-cy,ev.clientX-cx);set(val+Math.atan2(S(a-angle),C(a-angle))/4.8);angle=a}
+ else set(start+(wheel?(dx-dy)/320:dy/93))},finish:tap=>release(tap,start),cancel:()=>set(start)}
+ }}
+ e.onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();unlock();release(true,val)}}
+ e.control=c;controls.push(c);set(0)
+}
+const dance='A step to the left.|A step to the right.|A little bit of bottom.|And UP!'
+function step(e,v,amp=1,jump=true){
+ let a=v*4,x=-S(Math.min(a,2)*pi/1.5)*42,wig=a>2&&a<3?S((a-2)*pi*4)*14:0
+ move(e,amp*(a<2?x:a<3?36*(3-a):0),jump?-Math.max(0,a-3)*60*amp:0,amp*(wig+(a<2?x*.18:0)))
+}
+function scenes(){
+ roomArt()
+ let old=page===8
+ if(page===1||page===6){
+ const first=page===1,parent=person(600,415,first?'Dad':'Nell',33,281,'hold'),baby=infant(600,448)
+ let song=part(746,411,88,102,'<text y="75" font-size="90" fill="#ffdb72">♫</text>')
+ part(897,457,226,145,box(4,44,218,101,'#907356')+box(4,32,218,59,cream,17)+seq(9,i=>box(i*26,11,11,134,'#bb7951',5))+box(-4,9,231,15,brown,6))
+ part(268,430,149,250,box(70,80,11,170,brown)+box(28,232,96,18,brown,9)+path('M29 15H122L146 102H0Z','#f4be5c')+seq(6,i=>star(18+i*22,81,.5)))
+ let sing=0,walk=0,d=0,rest=0
+ function pose(){
+ let dx=walk*165
+ step(parent,d);parent.style.translate=dx+'px 0'
+ baby.style.transform=parent.style.transform;baby.style.translate=(dx+rest*(294-dx))+'px '+(-115+rest*59)+'px';baby.style.rotate=(sing*25+rest*54)+'deg'
+ song.style.transform='scale('+sing+')'
+ baby.querySelector('.mouth').style.transform='scaleY('+(1-.94*Math.min(1,d*3)+sing*.45)+')';baby.querySelector('.mouth').style.transformOrigin='54px 51px'
+ }
+ control(346,'Sing','♫',v=>{sing=v;pose()},n=>say(n===1?(first?'Her father tried singing.':'She tried singing.').concat('|This made matters worse.'):(first?'dLa la laaa!':'nLa la laaa!')),{elastic:true})
+ control(600,'Dance','↕',v=>{d=v;pose()},n=>say(first?(n===1?dance+'|Oh.|He did it again.|And that was the beginning of a very long conversation.':'cAgain!'):n===1?'A step to the left. A step to the right.|A little bit of bottom. And up.|nThere you are.':'No exclamation mark. No question mark.|Just three words, said by a woman who had nothing left to give.|And gave it.'),{elastic:true,music:true,ms:1450})
+ control(854,first?'Walk':'Lower June into the cot',first?'➜':'☾',v=>{if(first)walk=v;else rest=v;pose()},n=>say(first?'He tried walking.':'nOne more time.'),{elastic:true})
+ }
+ if([2,8,11].includes(page)){
+ let empty=page===11
+ part(333,430,149,202,box(8,0,134,154,brown,13)+box(21,12,108,66,'#db975b',7)+box(0,97,149,20,ink)+box(6,112,20,90,brown)+box(124,112,20,90,brown))
+ let dad=empty?null:person(old?549:600,460,'Dad',old?81:37,old?248:267,old?'reach':'lift')
+ let nell=empty?null:person(old?711:600,old?460:481,'Nell',old?54:4,old?235:131,'reach',-1)
+ let toast=part(884,390,89,95,box(8,14,73,81,'#e3a258',7)+box(0,0,89,36,brown,17)+box(8,6,73,39,'#ffd689',15))
+ part(878,509,222,169,box(10,78,19,91,brown)+box(195,78,19,91,brown)+box(0,59,222,23,brown,5)+box(42,0,143,60,'#82b2ad',15)+dot(157,27,10,cream))
+ let link=part(598,504,160,30,box(0,0,160,28,'#b17f53',12)+dot(23,14,7,gold)+dot(137,14,7,gold))
+ let stand=0,d=0
+ function pose(){step(link,d,.43,false);if(empty)return
+ if(old){step(dad,d,.53,false);step(nell,d,.53,false);dad.style.scale='1 '+(.76+stand*.24);dad.style.translate=(-127*(1-stand))+'px 0'}
+ else{step(dad,d,.56,false);step(nell,d,.86,false);nell.style.translate='0 '+(-4-28*d)+'px';dad.style.scale='1 '+(1-.12*S(pi*d))}
+ }
+ if(old)control(365,'Help Dad stand','↑',v=>{stand=v;pose()},()=>say('Holding on to each other.|Each quite certain they were the one keeping the other upright.'))
+ control(600,'The red dance tab','↕',v=>{d=v;pose()},n=>{
+ if(!empty)say(old?(n===1?'dI don’t think I can do the up.|nWe’ll leave out the up.|A step to the left. A step to the right.|A little bit of bottom.|nDad!|One more time, while we can.':'nDad!'):[dance+'|cONE MORE TIME!','dThat was the last one.|cOne more last one.','The trouble with a last one is you can always fit another just behind it.','dI used to have a spine.'][Math.min(3,n-1)])
+ },{elastic:true,music:!empty,ms:900,returnTime:600,launch:old||empty?null:(strength,t)=>{nell.style.translate='0 '+(-4-28*d-282*strength*4*t*(1-t))+'px'}})
+ if(!empty)control(855,'Pop the toast','↑',v=>move(toast,0,-v*137,v*16),()=>say('Somewhere in that little yellow kitchen, a piece of toast went completely cold.'),{elastic:true,ms:320})
+ }
+ if(page===3){
+ let dad=person(222,441,'Dad',41,238,'reach'),kid=person(352,446,'Nell',8,165,'reach')
+ let bike=part(360,488,212,125,seq(2,i=>at(44+i*124,81,dot(0,0,44,ink)+dot(0,0,38,cream)+seq(8,j=>at(0,0,line('M0 0V37',brown,2),1,j*45))))+line('M44 81L81 28L106 81H44M106 81L148 26H81M168 81L140 9H159',red,9)+line('M63 24H92',ink,10))
+ let spokes=bike.querySelectorAll('svg>g')
+ let bush=part(934,548,287,156,seq(10,i=>dot(59+i*18,96-32*S(pi*i/10),59,i%2?teal:'#467453'))+seq(11,i=>flower(32+i*21,70+38*C(i*5),.64,i%2?gold:cream)))
+ control(552,'Ride downhill','➜',v=>{move(dad,222*Math.min(1,v*2),0,-9*S(v*19));move(kid,553*v,-51+45*v,135*clamp((v-.78)*5));move(bike,553*v,0,59*clamp((v-.78)*5));spokes.forEach((g,i)=>g.setAttribute('transform','translate('+(44+124*i)+' 81) rotate('+v*720+')'))},n=>say(n===1?'He did.|For six whole seconds, Nell was the fastest woman alive.|Then she was a bush.':'So they went back up.|Which is quite a large part of learning how to come down.'),{ms:2050})
+ control(893,'Lift the bush','↑',v=>bush.style.transform='rotateX('+v*102+'deg)',()=>say('dYou all right?|cAgain!'))
+ }
+ if(page===4){
+ let ball=part(600,202,135,194,line('M67 -103V62',ink,3)+dot(67,119,63,'#7eb2b1')+seq(42,i=>{let x=i%7-3,y=Math.floor(i/7)-2.5;return x*x+y*y<13?box(61+x*16,112+y*16,13,13,[cream,'#659baf','#c7ebe2',gold][i%4],2):''}))
+ let n=person(299,468,'Nell',16,237,'reach'),a=person(901,464,'Arthur',17,252,'reach',-1)
+ control(600,'Turn the dance floor','♫',v=>{let x=235*clamp(v*3)+47*S(v*4*pi);move(n,x,0,12*S(v*6*pi));move(a,-x,0,-12*S(v*6*pi));ball.firstChild.firstChild.style.transform='none';ball.firstChild.style.filter='brightness('+(1+.25*S(6*pi*v))+')';move(ball,0,0,7*S(v*4*pi))},n=>say(n===1?'A step to the left. A step to the right.|A little bit of…|nOh my god.|She had become her father.':'aOne more time?|Three perfectly ordinary words.|And suddenly, a question mark.'),{wheel:1,ms:2600,music:true})
+ }
+ if(page===5){
+ part(408,398,136,140,box(0,0,136,140,'#efe6cb',9)+dot(68,79,51,ink)+dot(68,79,43,blue)+line('M16 17H82',brown,6)+dot(117,16,7,red))
+ let laundry=part(408,404,76,76,seq(3,i=>at(38,38,path('M-8 -31H8V-14L16 -11Q21 -1 9 -3H-8Z',[red,cream,gold][i]),1,120*i)))
+ laundry.style.translate='0 -27px';laundry.style.transformOrigin='center'
+ let flap=part(274,508,157,92,box(0,0,157,92,'#c48553',6)+box(65,0,24,92,'#e7b967')+line('M0 5H157',brown,5))
+ 
+ let n=person(545,429,'Nell',27,230,'reach'),a=person(701,423,'Arthur',28,244,'reach',-1)
+ let tomato=part(276,397,110,160,sprig(59,159,1.38,0,teal)+dot(40,36,26,red)+star(40,12,1,teal))
+ part(272,438,145,78,path('M8 0H137L115 78H30Z','#aa5137')+box(0,0,145,18,'#e4794d',5))
+ let sofa=part(930,445,260,155,box(6,23,248,112,'#57663a',22)+box(15,9,230,100,sage,19)+box(4,86,252,51,'#677743',17)+seq(2,i=>box(i*222,45,38,83,'#a8ac64',14)+box(18+i*205,131,19,24,brown)))
+ let drawer=part(782,560,157,86,box(0,0,157,86,brown,9)+line('M26 40H112',cream,9)+oval(113,40,22,14,cream))
+ let lid=part(782,563,157,86,box(0,0,157,86,'#db9247',7)+box(52,36,53,12,brown,6))
+ control(304,'Unpack the plant and grow a tomato','✿',v=>{move(tomato,0,0,0,.2+v*.8);flap.style.transform='rotateX('+(v*104)+'deg)'},()=>say('They grew one tomato.|They were enormously proud of it.'))
+ control(510,'Play a record','♫',v=>{move(laundry,0,0,720*v);move(a,-53*S(v*pi),0,15*S(v*4*pi));move(n,53*S(v*pi),0,-15*S(v*4*pi))},()=>say('aTruce?|nDepends.|aOn?|nWhich spoon?|In between the big things, there were thousands of little Tuesdays.|Tea. Teeth. Socks. Sleep.|Tea. Teeth. Socks. Sleep.|God, there were some lovely Tuesdays.'),{wheel:1,music:true,ms:2150})
+ control(716,'Open the drawer','↧',v=>move(lid,0,76*v),()=>say('They had their first proper argument. About a spoon.|They had their second proper argument about the first proper argument.'))
+ control(927,'Extend the sofa','↔',v=>sofa.style.transform='scaleX('+(1+.65*v)+')',()=>say('The sofa was a very good buy.|It was a very bad green.'))
+ }
+ if(page===7){
+ part(600,302,930,308,box(0,0,930,308,'#db9c69')+seq(7,i=>box(74+i*119,24+i%2*34,74,79,brown)+box(80+i*119,30+i%2*34,62,67,cream)+at(111+i*119,64+i%2*34,face('June',3),.52)))
+ part(600,424,880,190,seq(8,i=>box(i*110,166-i*22,110,24+i*22,'#ac6742')+box(i*110-5,160-i*22,117,12,ink)))
+ // Seven separate printed tableaux on an indexed strip in the stair opening.
+ let pairs=Array.from({length:7},(_,i)=>{
+ let x=220+i*111
+ return [person(x,440,'Nell',40,208,'hold'),person(x+12,465,'June',2+i,84+i*10,'normal')]
+ })
+ pairs.forEach(([,k],i)=>k.querySelector('.torso path').setAttribute('fill',[gold,red,teal,blue,sage,pink,blue][i]))
+ let seen=false
+ control(600,'Turn the years forwards or back','↻',v=>{
+
+ pairs.forEach(([m,k],i)=>{
+ let z=clamp(1-Math.abs(i-6*v))
+ m.style.display=i<6&&z>0?'block':'none';k.style.display=z>0?'block':'none'
+ m.parentNode.style.scale='1 '+z;k.parentNode.style.scale='1 '+z
+ move(m,0,-i*22-29);move(k,0,-i*22-(i===6?45:124),i===6?0:64)
+ 
+ })
+ },(n,v)=>{if(v===1&&!seen){seen=true;say('Oh.|Somewhere, in amongst all those evenings…|Nell picked up her little girl for the very last time.|And neither of them noticed.|There wasn’t a little bell.|Nobody came out with a clipboard and said…|“Excuse me. You’ll want to pay attention to this bit.”|She just put her down.|And that was that.')}else if(!seen)say(n===1?'Up the stairs. Round the corner. Mind the door.':n===4?'Up the stairs. Round the corner. Mind the…':'')},{wheel:6,ms:440})
+ }
+ if(page===9){
+ part(586,270,853,258,line('M0 0Q426 84 853 0',brown,4)+seq(6,i=>at(56+i*141,10+32*S(i*pi/5),path('M0 0H82V88H0Z',[cream,red,blue][i%3])+box(8,-5,9,20,brown)+box(65,-5,9,20,brown),.9,i%2?7:-7)))
+ let n=person(524,446,'Nell',68,248,'reach'),o=person(682,480,'Olive',4,144,'reach'),a=person(927,410,'Arthur',69,183)
+ move(a,0,0,24)
+ let bug=part(231,543,32,32,dot(16,16,15,ink)+dot(16,18,12,red)+line('M16 8V30',ink,2)+dot(9,17,3,ink)+dot(23,21,3,ink))
+ let paper=part(961,454,149,154,box(0,0,149,154,cream)+seq(9,i=>box(13,16+i*14,123,i?4:9,'#887459')))
+ control(436,'Granny’s dance','↕',v=>step(n,v,.82),()=>say('On a perfectly ordinary Sunday, underneath a washing line…|a very old piece of information was passed on.|nA step to the left.|cLeft!|nA step to the right.|cRight!|nA little bit of…|cBOTTOM!'),{elastic:true,ms:1290,music:true})
+ control(663,'Olive’s dance','↕',v=>step(o,v,1.6),()=>say('She was a natural.|cONE MORE TIME!|Isn’t it funny how a voice you’ve never heard before…|can sound so much like somebody you miss.'),{elastic:true,music:true})
+ control(920,'Lift the newspaper','↑',v=>{move(paper,0,65*v,65*v);move(bug,36*S(2*pi*v),-40*(1-C(2*pi*v)),v*360)},()=>say('aI’m awake.'))
+ }
+ if(page===10){
+ part(580,285,852,241,box(0,0,852,241,'#a85b39',32)+box(14,11,824,230,'#d3925b',24)+box(32,22,325,167,cream,46)+at(174,99,face('Nell',86),1.35,-12))
+ part(597,509,947,186,box(0,0,947,186,'#53868a',25)+seq(27,i=>box(i*35+4,0,13,186,'#fff1c32b'))+seq(15,i=>flower(38+i*62,146,.92,cream))+box(35,32,450,78,'#e2a179',38)+seq(4,i=>box(420,29+i*24,176-i*18,23,'#e2a179',11))+line('M356 43L400 75M349 58L385 87','#ae664d',3))
+ let fingers=part(640,556,395,247,path('M390 12H304L134 87Q105 96 76 149L0 213Q0 238 28 228L125 177L150 230Q170 253 187 228L173 155L306 115L390 109Z',skin,brown,3)+path('M294 0H395V123H257Z',red)+flower(332,60,1.8,cream))
+ fingers.style.translate='0 -151px'
+ control(600,'Dance with two fingers','↕',v=>{step(fingers,v,.61);fingers.style.transformOrigin='30% 95%'},n=>say(n===1?'oA step to the left.|oA step to the right.|oA little bit of bottom.|oAnd up.|nOne more time…':n===2?'So I did.|I did it again.|And again.|And again.|Until she fell asleep.':''),{elastic:true,ms:1820,returnTime:850})
+ }
+}
+let leaf,front,board,sheet
+function corner(back){
+ let e=el(B,'corner'+(back?' back':''),back?0:1044,562,156,168)
+ e.tabIndex=0;e.setAttribute('role','button');e.setAttribute('aria-label',back?'Previous page':page===11?'Close the book':'Next page')
+ pageAction(e,back)
+}
+function pageAction(e,back){
+ e.onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){unlock();e.control.begin().finish(true)}}
+ e.control={begin(){
+ let current=0,incoming=null,outgoing=null,inRows=[]
+ // Keep both spreads alive while scrubbing. A cancelled turn restores the exact mechanism positions.
+ function layer(){
+ let node=el(B,'hinge',0,0,1200,730)
+ for(let child of [...B.children])if(![board,sheet,leaf,node,outgoing,front].includes(child))node.append(child)
+ return node
+ }
+ function prepare(){
+ outgoing=layer()
+ 
+ let p=page,cs=controls,rs=rows
+ page+=back?-1:1
+ rows=[];controls=[]
+ if(page>0&&page<12)scenes()
+ inRows=rows;incoming=layer()
+ 
+ page=p;controls=cs;rows=rs
+ }
+ function fold(list,v){for(let {r,angle,depth} of list){r.style.transform='translateZ('+depth+'px) rotateX(-'+angle*v+'deg)';if(r.wing)r.wing.style.transform='rotateY('+(-r.sign*59*v)+'deg)'}}
+ function restore(){
+ if(!incoming)return
+ incoming.remove();B.append(...outgoing.children);outgoing.remove();fold(rows,1)
+ if(!page){board.style.left='588px';board.style.width='624px';sheet.style.left='600px';sheet.style.width='600px'}
+ if(leaf)leaf.style.display='none'
+ }
+ function set(v){
+ if(!incoming)prepare()
+ incoming.style.visibility=v>.5?'visible':'hidden'
+ outgoing.style.visibility=v>.5?'hidden':'visible'
+ fold(inRows,clamp(2*v-1))
+ fold(rows,clamp(1-2*v))
+ if(!page){let progress=clamp(2*v-1);board.style.left=(588-600*progress)+'px';board.style.width=(624+600*progress)+'px';sheet.style.left=(600-600*progress)+'px';sheet.style.width=(600+600*progress)+'px'}
+ 
+ current=v
+ if(!page){
+ B.style.transform='translate('+(-298+298*v)+'px,'+((B.dataset.ending==='true'?-55:-119)*(1-v))+'px) rotateX('+(15+41*v)+'deg) rotateZ('+(-6+6*v)+'deg) scale('+(B.dataset.ending==='true'?.8+.2*v:1)+')'
+ front.style.transform='rotateY('+(-180*v)+'deg)';front.firstChild.style.visibility=v>.5?'hidden':'visible';front.style.opacity=clamp((1-v)*5);front.style.filter='brightness('+(1-.42*v)+')'
+ }else{
+ leaf.style.display='block';leaf.style.transform='translateZ(14px) rotateY('+(-180*(back?1-v:v))+'deg)'
+ if(v>.5)leaf.style.opacity=clamp((1-v)*4);else leaf.style.opacity=1
+ }
+ }
+ function finish(tap){
+ let target=tap||current>.28?1:0,from=current;turning=true
+ if(target)silence()
+ fx(.62,1420)
+ tween(640*(Math.abs(target-from)+.15),p=>set(from+(target-from)*p),()=>{
+ if(target){silence();render(page+(back?-1:1),true)}
+ else{restore();turning=false}
+ })
+ }
+ return {drag:dx=>set(clamp((back?dx:-dx)/700)),finish,cancel:()=>{set(0);restore()}}
+ }}
+}
+function render(p,animate=false){
+ leaf=null;let ending=p===12;page=ending?0:p;rows=[];controls=[];B.innerHTML='';last=Date.now();$('tip').textContent=''
+ B.style.transform=page?'rotateX(56deg)':'translate(-298px,-119px) rotateX(15deg) rotateZ(-6deg)'
+ B.dataset.ending=ending;B.dataset.page=page;board=el(B,'board',-12,-12,1224,754);board.style.transform='translateZ(-26px)'
+ sheet=el(B,'sheet',0,0,1200,730)
+ if(!page){
+ board.style.left='588px';board.style.width='624px';sheet.style.left='600px';sheet.style.width='600px'
+ front=el(B,'leaf',600,0,606,737,coverArt());front.style.cursor='grab';front.tabIndex=0;front.setAttribute('role','button');front.setAttribute('aria-label','Open One More Time')
+ pageAction(front,false);$('tip').textContent='Drag the cover to open'
+ if(ending){B.style.transform='translate(-298px,-55px) rotateX(15deg) rotateZ(-6deg) scale(.8)';say('And what an extraordinary number of ways there are…|to say…|I love you.|'+poem[0])}
+ turning=false;return
+ }
+ scenes()
+ corner(true);corner(false)
+ leaf=el(B,'leaf',600,0,600,730);leaf.style.display='none';leaf.style.pointerEvents='none'
+ if(animate){
+ turning=true;fx(.22,440)
+ turning=false;say(poem[p])
+ }else turning=false
+}
+function resetHint(){last=Date.now();document.querySelectorAll('.glow').forEach(e=>e.classList.remove('glow'))}
+setInterval(()=>{
+ if(Date.now()-last<30000||active||turning)return
+ let e=controls.find(c=>!c.used)?.e||B.querySelector('.corner:not(.back)')||front
+ e?.classList.add('glow')
+},1000)
+B.onpointerdown=ev=>{
+ if(active||turning)return
+ let e=ev.target.closest('[role=button]');if(!e)return
+ ev.preventDefault();unlock();resetHint();B.setPointerCapture(ev.pointerId)
+ active={id:ev.pointerId,x:ev.clientX,y:ev.clientY,tap:true,...e.control.begin(ev)};fx(.1,1600)
+}
+B.onpointermove=ev=>{
+ if(active?.id!==ev.pointerId)return
+ let dx=(ev.clientX-active.x)/scale,dy=(ev.clientY-active.y)/scale
+ if(Math.hypot(dx,dy)>10)active.tap=false
+ if(!active.tap)active.drag(dx,dy,ev)
+}
+B.onpointerup=ev=>{if(active?.id===ev.pointerId){active.finish(active.tap);active=null;resetHint()}}
+B.onpointercancel=ev=>{if(active?.id===ev.pointerId){active.cancel();active=null}}
+render(0)
+</script></html>
