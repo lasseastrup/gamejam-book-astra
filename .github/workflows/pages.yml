@@ -26,6 +26,7 @@ jobs:
       - run: |
           mkdir public
           cp index.html manifest.webmanifest icon-*.png public/
+          cp -R art public/
       - uses: actions/upload-pages-artifact@v4
         with:
           path: public
