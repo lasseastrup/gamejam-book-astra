@@ -142,7 +142,7 @@ function bake(e,detail=1.6){
  g.globalCompositeOperation='source-atop'
  g.fillStyle=gradient(g.createLinearGradient(0,0,w*.45,h),'#ffdf9212','#f0974a01','#350f2225');g.fillRect(0,0,c.width,c.height)
  g.globalAlpha=.23;g.fillStyle=grain;g.fillRect(0,0,c.width,c.height)
- e.image=c;if(e.owner)e.owner.print=null
+ e.image=c
  if(!e.flat){let m=canvas(Math.ceil(c.width*.4),Math.ceil(c.height*.4)),mc=m.getContext('2d');mc.drawImage(c,0,0,m.width,m.height);mc.globalCompositeOperation='source-in';mc.fillStyle='#29101e';mc.fillRect(0,0,m.width,m.height);e.mask=m}
  requestDraw()
  }
@@ -177,10 +177,11 @@ function block(x,y,z,w,h,d,face,side,top){
  shape(b,top)
 }
 // Subdivide curved surfaces in object space. Affine UV triangles share a half-pixel bleed.
-function mesh(im,vertex,n=1,m=1){
+function mesh(im,vertex,n=1,m=1,origin=0,span=1,top=0,height=1){
  if(!im)return
- const w=im.width/n,h=im.height/m
+ const w=im.width*span/n,h=im.height*height/m
  function tri(a,b,c,x,y,sign){
+  x+=origin*im.width;y+=top*im.height
   let dx=(b[0]-a[0])*sign/w,dy=(b[1]-a[1])*sign/w,ex=(c[0]-a[0])*sign/h,ey=(c[1]-a[1])*sign/h
   let mx=(a[0]+b[0]+c[0])/3,my=(a[1]+b[1]+c[1])/3
   ctx.save();ctx.beginPath()
@@ -189,7 +190,7 @@ function mesh(im,vertex,n=1,m=1){
   let sw=Math.min(im.width-sx,Math.ceil(w)+5),sh=Math.min(im.height-sy,Math.ceil(h)+5)
   ctx.drawImage(im,sx,sy,sw,sh,sx,sy,sw,sh);ctx.restore()
  }
- let row=j=>Array.from({length:n+1},(_,i)=>vertex(i/n,j/m)),a=row(0)
+ let row=j=>Array.from({length:n+1},(_,i)=>vertex(origin+span*i/n,j/m)),a=row(0)
  for(let j=0;j<m;j++){let b=row(j+1);for(let i=0;i<n;i++){
  tri(a[i],a[i+1],b[i],i*w,j*h,1);tri(b[i+1],b[i],a[i+1],(i+1)*w,(j+1)*h,-1)
  }a=b}
@@ -279,23 +280,23 @@ function binding(left){
 const smooth=t=>{t=clamp(t);return t*t*(3-2*t)}
 // Evaluate a single sliding paper hinge. The foot of each parallel fold rides
 // in a slot. Its order is monotonic in z even when the linkage is fully flat.
-function piece(e,f){
+function piece(e,F){
  let [x,y,a,k]=e.shift||[0,0,0,1],st=e.style,par=e.parentNode
  let [dx,dy]=(st.translate||'0 0').split(' ').map(parseFloat),[sx,sy]=(st.scale||'1 1').split(' ').map(Number)
- const home=smooth((f-.58)/.42),rise=smooth(f/.64),rot=(a+(parseFloat(st.rotate)||0))*D*home
+ const home=e.pinned?1:smooth(F.lift),rot=(a+(parseFloat(st.rotate)||0))*D*home
  const flap=Math.min(89,parseFloat(st.transform.match(/rotateX\(([-.\d]+)/)?.[1])||0)
- const hinge=rise*pi/2+smooth((f-.64)/.36)*flap*D
+ const hinge=F.gap/2+home*flap*D
  let size=st.transform.startsWith('scale(')?parseFloat(st.transform.slice(6)):1
- let X=e.x+(x+dx)*home,Y=-(y+(dy||0))*(e.offset?1:home),Z=mix(133+.39*e.z,e.z,rise)
+ let X=e.x+(x+dx)*home,Y=-(y+(dy||0))*(e.offset?1:home),Z=mix(133+.39*e.z,e.z,F.lift**3)
  let ky=Number((par.style.scale||'1 1').split(' ')[1]??1)
  Y=Math.max(Y,Math.abs(S(rot))*e.w*k*size*sx*.5+Math.max(0,-C(rot))*e.h*k*size*(sy||1)*ky)
- let foot=11+(1-rise)*(e.z+240)*.013
+ let foot=F.lift*F.flat*(e.z+240)*.009
  function world(u,v){
- let l=(u-.5)*e.w*k*size*sx,r=(1-v)*e.h*k*size*(sy||1)*ky
+ let l=(u-(e.pivot?.[0]??.5))*e.w*k*size*sx,r=((e.pivot?.[1]??1)-v)*e.h*k*size*(sy||1)*ky
  let xx=l*C(rot)+r*S(rot),yy=Y+r*C(rot)-l*S(rot)
  return [X+xx,foot+yy*S(hinge),Z-yy*C(hinge)]
  }
- return {world,normal:[0,C(hinge),S(hinge)],point:(u,v)=>project(...world(u,v)),e,X,Z}
+ return {world,normal:[0,C(hinge),S(hinge)],point:(u,v)=>F.point(...world(u,v)),e,X,Z}
 }
 // GGX microfacet reflection with Smith masking and Schlick Fresnel, plus diffuse bounce.
 // The material parameters are shared by the foil, uncoated stock and linen.
@@ -326,89 +327,69 @@ function litPrint(e,n,stock=.81){
 }
 function cast(s,f){
  if(!s?.page)return []
- return s.parts.filter(e=>e.image&&e.style.display!=='none'&&(!e.hideFold||f>.001)).map(e=>piece(e,f)).sort((a,b)=>a.Z-b.Z)
+ return s.parts.filter(e=>e.image&&e.style.display!=='none').map(e=>piece(e,f)).sort((a,b)=>a.Z-b.Z)
 }
-// Both faces of a turning sheet are made from the same folded parts as the resting spreads.
-function folded(s){
- if(s.print)return s.print
- const c=canvas(1800,1095),g=c.getContext('2d')
- g.drawImage(sheet,900,0,900,1095);g.save();g.translate(900,0);g.scale(-1,1);g.drawImage(sheet,0,0,900,1095);g.restore()
- g.scale(1.5,1.5);g.translate(600,365)
- if(s.floor.image)g.drawImage(s.floor.image,-568,-331,1136,604)
- for(let {e,world} of cast(s,0)){
- let [x,,z]=world(0,0),[right,,bottom]=world(1,1)
- g.shadowColor='#29121966';g.shadowBlur=4;g.shadowOffsetY=2
- g.drawImage(e.image,x,z,right-x,bottom-z)
+// A spread occupies the wedge between a fixed board and the moving leaf.
+// d is the direction along the moving face. The centre crease travels on
+// the bisector. Its other component lies along the spine as the fold closes.
+function spreadFrame(incoming,a){
+ const gap=incoming?a:pi-a, lift=S(gap/2), flat=C(gap/2)
+ const bx=(incoming?1:-1)*flat,by=lift
+ const dx=C(a),dy=S(a)
+ function xyz(x,y,z){
+  // Pleat the outer edges inward as the bisector tilts toward them.
+  // A point's projection along either leaf stays inside its fore-edge.
+  const moving=incoming?x<0:x>0
+  let r=Math.abs(x)*(1-y*flat/600)
+  return [(moving?dx*r:Math.sign(x)*r)+bx*y,11+(moving?dy*r:0)+by*y,z]
  }
- for(let c of s.controls)tab(g,c,c.x,313,s)
- const halves=[0,1].map(i=>{let a=canvas(900,1095);a.getContext('2d').drawImage(c,-i*900,0);return a})
- return s.print=halves
+ const point=(x,y,z)=>project(...xyz(x,y,z))
+ return {point,xyz,lift,flat,incoming,gap}
 }
-function resting(s,side){
- if(!s?.page)return
- mesh(folded(s)[side],(u,v)=>project((u+side-1)*600,12,v*730-365),4,4)
+function floorHalf(s,frame,side){
+ if(!s?.page||!s.floor.image)return
+ const floor=s.floor
+ mesh(floor.image,(u,v)=>frame.point(floor.x+floor.w*u,0,floor.z+floor.h*v),4,3,side<0?0:.5,.5)
 }
-const leafStrip=canvas(42,1095)
 function turnSheet(left,right,v,hard){
- // Integrate unit tangents along the page so bending preserves the sheet's length.
- let a=v*pi,n=hard?6:22,curve=[[0,13]],w=hard?609:600
- for(let j=0;j<n;j++){
- let t=a+(hard?0:.31*S(a)*(1-2*(j+.5)/n)),p=curve[j]
- curve.push([p[0]+w*C(t)/n,p[1]+w*S(t)/n])
- }
- const at=(u,q,offset=0)=>{
-  let p=curve[Math.round(u*n)]
-  return project(p[0]-offset*S(a),p[1]+offset*C(a),(q-.5)*(hard?753:730))
- }
- let viewDir=eye()
- viewDir[0]+=camera.ox/2030
- let normal=[-S(a),C(a),0],front=dot3(normal,viewDir)>0
- let near=front?left:right
- if(left?.page)resting(left,0)
- if(right?.page)resting(right,1)
- let p=curve[n]
+ const a=v*pi,L=spreadFrame(false,a),R=spreadFrame(true,a)
+ const eyeDir=eye(),front=C(a)*eyeDir[1]-S(a)*(eyeDir[0]+camera.ox/2030)>0
+ const at=(u,q,d=0)=>project(u*600*C(a)-d*S(a),11+u*600*S(a)+d*C(a),730*q-365)
+ // Stationary floor halves remain under their own illustrations.
+ floorHalf(left,L,-1);floorHalf(right,R,1)
  ctx.save()
- ctx.shadowColor='#230e1be6';ctx.shadowBlur=14+S(a)*42;ctx.globalAlpha=.55
- shape([project(0,13,-365),project(p[0]+p[1]*.45,13,-365),project(p[0]+p[1]*.45,13,365),project(0,13,365)],'#220d1a')
+ ctx.shadowColor='#210d19ac';ctx.shadowBlur=16+S(a)*38
+ ctx.globalAlpha=.44*S(a)
+ let reach=600*(C(a)+.46*S(a))
+ shape([project(0,11,-365),project(reach,11,-365),project(reach,11,365),project(0,11,365)],'#25131b')
  ctx.restore()
+ // Face order follows the eye relative to the leaf. The leaf itself
+ // occludes the receding pop-up, including on a reversed drag.
+ if(front)theatre(right,R);else theatre(left,L)
  if(hard){
- let tint='#16333a'
- for(let i=0;i<n;i++)shape([at(i/n,1),at((i+1)/n,1),at((i+1)/n,1,39),at(i/n,1,39)],'#cba573')
- shape([at(1,0),at(1,1),at(1,1,39),at(1,0,39)],'#e4cca4')
- for(let j=6;j<39;j+=5)shape([at(0,1,j),at(1,1,j)],null,'#866143',1)
- for(let i=0;i<n;i++)shape([at(i/n,1,39),at((i+1)/n,1,39),at((i+1)/n,1,54),at(i/n,1,54)],tint)
- shape([at(1,0,39),at(1,1,39),at(1,1,54),at(1,0,54)],tint)
+  for(let [lo,hi,col] of [[0,39,'#d7b78e'],[39,54,'#16333a']]){
+   shape([at(0,1,lo),at(1,1,lo),at(1,1,hi),at(0,1,hi)],col)
+   shape([at(1,0,lo),at(1,1,lo),at(1,1,hi),at(1,0,hi)],col)
+  }
+  for(let d=5;d<39;d+=5)shape([at(0,1,d),at(1,1,d)],null,'#866143',1)
  }
- let sides=near?.page?folded(near):null
- let texture=sides?sides[+front]:jacketTexture(a)
- let point=(u,q)=>at(front?u:1-u,q,front&&hard?54:0)
- if(hard)mesh(texture,point,6,6)
- else {
- // Determine visibility per bent strip relative to the camera. The two
- // faces can both be seen near the curl, especially on an oblique view.
- for(let j=0;j<n;j++){
- let [x,y]=curve[j],dx=curve[j+1][0]-x,dy=curve[j+1][1]-y
- let facing=dx*(viewDir[1]*2030-y)>dy*(viewDir[0]*2030-x)
- let source=folded(facing?left:right)[+facing]
- let strip=leafStrip,sg=strip.getContext('2d')
- sg.drawImage(source,(facing?j:n-1-j)*source.width/n,0,source.width/n,source.height,0,0,strip.width,strip.height)
- let shade=brdf(unit(facing?[-dy,dx,0]:[dy,-dx,0]),eye(),.82,0)
- sg.fillStyle='rgba(36,15,32,'+clamp(.34-shade.diffuse*1.4-shade.specular)+')';sg.fillRect(0,0,strip.width,strip.height)
- mesh(strip,(u,q)=>at((j+(facing?u:1-u))/n,q),1,4)
+ if(hard&&front)mesh(jacketTexture(a),(u,q)=>at(u,q,54),6,6)
+ else{
+  mesh(sheet,at,5,4)
+  if(front)floorHalf(left,L,1);else floorHalf(right,R,-1)
+  ctx.save();ctx.globalAlpha=.22*S(a)
+  shape([at(0,0),at(1,0),at(1,1),at(0,1)],'#27131e')
+  ctx.restore()
  }
- }
- let edge=Array.from({length:n+1},(_,i)=>at(i/n,1))
- ctx.beginPath();for(let xy of edge)ctx.lineTo(...xy)
- ctx.strokeStyle=hard?'#274849':'#ffedcd';ctx.lineWidth=hard?3:2;ctx.stroke()
+ shape([at(0,1),at(1,1)],null,hard?'#274849':'#ffedcd',hard?3:2)
+ if(front)theatre(left,L);else theatre(right,R)
 }
 function draw(){
  if(!scene)return
  let t=turn?.value||0,next=turn?.next,hard=!scene.page||!!next&&!next.page
  let left=turn?.back?next:scene,right=turn?.back?scene:next
  let progress=turn?(turn.back?1-t:t):scene.page?1:0
- const unfold=hard?.62:.66,fold=hard?0:.34
- let angle=smooth((progress-fold)/(unfold-fold)),open=hard?smooth(angle):1
-
+ const angle=progress,open=hard?smooth(angle):1
  camera={yaw:mix(-.18,.042,open)+look,tilt:mix(1.08,.54,open)+pitch,zoom:mix(1960,1860,open)-485*S(angle*pi),oy:mix(465,554,open)+66*S(angle*pi),ox:300*(1-open)}
  // Keep both far corners in shot even when the reader has tilted the camera.
  if(turn&&angle>0&&angle<1){
@@ -427,51 +408,46 @@ function draw(){
  frameKey=key
  }
  ctx.drawImage(base,0,0)
- binding(!hard||progress>unfold)
- if(!turn){
- if(!scene.page)turnSheet(null,null,0,true)
- else theatre(scene,1)
- }else if(progress<fold)theatre(left,1-progress/fold)
- else if(progress>unfold)theatre(right,(progress-unfold)/(1-unfold))
- else turnSheet(left,right,angle,hard)
+ binding(!hard)
+ if(turn||!scene.page)turnSheet(left,right,angle,hard)
+ else{
+  let F=spreadFrame(true,pi)
+  floorHalf(scene,F,-1);floorHalf(scene,F,1)
+  theatre(scene,F)
+ }
  let night=p=>+[1,4,6,10].includes(p?.page)
  atmosphere(turn?mix(night(left),night(right),smooth(angle)):night(scene))
  if(!turn){handles();B.dataset.painted=scene.page}
 }
-function theatre(s,f){
- if(!s||!s.page)return
- let floor=s.floor
- if(floor?.image){ctx.globalAlpha=1;mesh(floor.image,(u,v)=>project(floor.x+floor.w*u,10,floor.z+floor.h*v),6,4);ctx.globalAlpha=1}
- shape(rect3(-17,11,-320,34,595),'#2d122113')
- let pieces=cast(s,f)
- // A short folded foot and slot keep each freestanding press-out attached
- // to the page. A strip travelling above it can lift clear of the slot.
+function theatre(s,F){
+ if(!s?.page||F.gap<.001)return
+ const f=F.lift,P=F.point
+ const pieces=cast(s,F)
+ const rect=(x,z,w,h,y=1)=>[P(x,y,z),P(x+w,y,z),P(x+w,y,z+h),P(x,y,z+h)]
+ shape(rect(-7,-343,14,690),'#3c192324')
  for(let {e,X,Z,world} of pieces){
- if(!(e.hero||e.prop!=null)||e.offset||world(.5,1)[1]>15)continue
- let w=e.w*(e.prop===0?.34:e.hero?.53:.62),x=X-w*.5
- ctx.save();ctx.globalAlpha=smooth(f)
- shape(rect3(x-4,10.5,Z-6,w+8,11),'#3a1c17a8')
- shape(rect3(x,11,Z-2,w,12),'#d0a779','#6a402b',.8)
- shape(rect3(x+1,12,Z,w-2,7),'#fff0ce')
- shape([project(x,11,Z),project(x+w,11,Z),project(x+w-4,20,Z),project(x+4,20,Z)],'#f6ddb6')
- ctx.restore()
+  if(e.w>600||Z< -140||e.actor===14||e.offset)continue
+  ctx.globalAlpha=.32*f
+  mesh(e.mask,(u,v)=>{let [x,y,z]=world(u,v);return P(x+y*.36,1,z+y*.15)},2,1)
+  ctx.globalAlpha=1
+  if(!(e.hero||e.prop!=null)||world(.5,1)[1]>8)continue
+  let w=e.w*(e.prop===0?.34:e.hero?.53:.62),x=X-w*.5
+  shape(rect(x-4,Z-5,w+8,11),'#3a1c17a8')
+  shape(rect(x,Z-2,w,12),'#d0a779','#6a402b',.8)
+  shape(rect(x+1,Z,w-2,7),'#fff0ce')
+  shape([P(x,0,Z),P(x+w,0,Z),P(x+w-4,9*f,Z),P(x+4,9*f,Z)],'#f6ddb6')
  }
- for(let {e,X,Z,world} of pieces){
- if(e.w>600||Z< -140||e.actor===14)continue
- ctx.globalAlpha=.32*f
- mesh(e.mask,(u,v)=>{let [x,y,z]=world(u,v);return project(x+y*.41,10,z+y*.22)})
- ctx.globalAlpha=1;shadow(X,10,Z,e.w*.58,.10,'#25132199')
+ for(let p of pieces){
+  let {e,point,X,Z,normal}=p
+  let div=e.w>550?8:turn||e.w<170?1:2
+  ctx.save()
+  ctx.translate(1,2);mesh(e.mask,point,div,1);ctx.translate(-1,-2)
+  mesh(litPrint(e,normal),point,div,e.h>200?(turn?2:3):1)
+  ctx.restore()
+  if(e.prop===0)glow(ctx,point(.5,.3)[0],point(.5,.3)[1],221,'#ffc25288',1)
+  if(e.flap)flapLip(p,e.flap)
  }
- for(let {e,point,X,Z,normal} of pieces){
- let div=e.w>550?7:2
- let p=point(.5,.7)
- ctx.save();ctx.globalAlpha=1
- ctx.translate(2,3);mesh(e.mask,point,div,1);ctx.translate(-2,-3)
- mesh(litPrint(e,normal),point,div,e.h>200?3:1);ctx.restore()
-
- if(e.prop===0)glow(ctx,p[0],point(.5,.3)[1],221,'#ffc25288')
- }
- if(turn)for(let c of s.controls){let p=project(c.x,18,313+(c.wheel?0:c.value*57)*f);tab(ctx,c,p[0],p[1],s)}
+ for(let c of s.controls)if(!c.flap)mechanism(c,F,s)
 }
 function atmosphere(night){
  ctx.save();ctx.globalCompositeOperation='multiply'
@@ -571,6 +547,39 @@ function step(e,v,amp=1,jump=true){
  let a=v*4,x=a<1?-42*S(pi*a/2):-42*C(pi*(a-1)),wig=a>2&&a<3?S((a-2)*pi*4)*14:0
  move(e,amp*(a<2?x:a<3?42*(3-a):0),jump?-Math.max(0,a-3)*60*amp:0,amp*(wig+(a<2?x*.18:0)))
 }
+// One printed sweater, cut at the shoulder. The same pin and arm length
+// determine the sleeve and the end of the telescoping carrier.
+function liftLinkage(dad,nell){
+ const body=crop('cast',portraits[1])
+ const outline=new Path2D('M164 81 L185 61 L189 0 H272 V141 L194 130 Q165 124 164 81Z')
+ const sleeve=canvas(110,140),g=sleeve.getContext('2d')
+ g.translate(-162,0);g.clip(outline);g.drawImage(body,0,0)
+ const bg=body.getContext('2d')
+ bg.globalCompositeOperation='destination-out';bg.fill(outline)
+ // Backing disc covers the shoulder cut when the arm swings down.
+ bg.globalCompositeOperation='destination-over';bg.fillStyle='#ae631b'
+ bg.beginPath();bg.arc(175,106,23,0,pi*2);bg.fill()
+ const k=dad.h/body.height
+ dad.printed=body;dad.w=body.width*k
+ const x=600+dad.x+44*k,y=214*k
+ const arm=part(x,466,110*k,140*k,'')
+ arm.printed=sleeve;arm.pivot=[18/110,102/140];arm.offset=true
+ const stud=part(x,470,19,19,dot(9,9,9,brown)+dot(9,9,7,gold)+dot(7,6,3,cream))
+ stud.offset=true;move(stud,0,9-y)
+ const runner=part(600,463,17,133,box(0,0,17,133,'#a53923',6)+box(6,8,4,116,cream,2))
+ runner.offset=nell.offset=true
+ arm.pinned=runner.pinned=nell.pinned=true
+ return d=>{
+  // The slot first swings the arm, then extends past the fingertips.
+  // There is no clock or release event in this linkage.
+  let a=76-78*d, r=a*D
+  let px=x+k*(54*C(r)+78*S(r)),py=y+k*(78*C(r)-54*S(r))
+  let top=py+13+105*d*d
+  move(arm,0,-y,a)
+  move(nell,px-600-nell.x,-top,-4+7*d)
+  move(runner,px-600,-py+5,0,(top-py+12)/133)
+ }
+}
 function scenes(){
  roomArt()
  let old=page===8
@@ -593,37 +602,45 @@ function scenes(){
  if([2,8,11].includes(page)){
  let empty=page===11
  part(333,430,149,202,'').prop=2
- let dad=empty?null:person(old?549:600,460,'Dad',old?81:37,old?248:267,old?'reach':'lift')
+ let dad=empty?null:person(old?549:547,460,'Dad',old?81:37,old?248:267,old?'reach':'lift')
  let nell=empty?null:person(old?711:600,old?469:481,'Nell',old?54:4,old?235:131,'reach',-1)
- let toast=part(884,491,85,66,'');toast.printed=crop('details',[0,353,171,479])
- part(878,509,222,169,'').prop=3
- let link=part(598,504,160,30,box(0,0,160,28,'#b17f53',12)+dot(23,14,7,gold)+dot(137,14,7,gold))
+ let toast=part(884,491,70,44,'');toast.printed=crop('details',[0,353,171,479])
+ part(878,509,222,169,'').prop=3;move(toast,0,-104)
+
+ let lift=page===2?liftLinkage(dad,nell):null
  let stand=0,d=0
- function pose(){step(link,d,.43,false);if(empty)return
+ function pose(){if(empty)return
  if(old){step(dad,d,.53,false);step(nell,d,.53,false);dad.style.scale='1 '+(.76+stand*.24);dad.style.translate=(-197*(1-stand))+'px 0'}
- else{step(dad,d,.56,false);step(nell,d,.86,false);nell.style.translate='0 '+(-4-28*d)+'px';dad.style.scale='1 '+(1-.12*S(pi*d))}
+ else lift(d)
  }
  if(old)control(365,'Help Dad stand','↑',v=>{stand=v;pose()},()=>say('Holding on to each other.|Each quite certain they were the one keeping the other upright.'))
  control(600,'The red dance tab','↕',v=>{d=v;pose()},n=>{
  if(!empty)say(old?(n===1?'dI don’t think I can do the up.|nWe’ll leave out the up.|A step to the left. A step to the right.|A little bit of bottom.|nDad!|One more time, while we can.':'nDad!'):[dance+'|cONE MORE TIME!','dThat was the last one.|cOne more last one.','The trouble with a last one is you can always fit another just behind it.','dI used to have a spine.'][Math.min(3,n-1)])
- },{elastic:true,music:!empty,ms:900,returnTime:600,launch:old||empty?null:(strength,t)=>{nell.style.translate='0 '+(-4-28*d-282*strength*4*t*(1-t))+'px'}})
- if(!empty)control(855,'Pop the toast','↑',v=>move(toast,0,-v*137,v*16),()=>say('Somewhere in that little yellow kitchen, a piece of toast went completely cold.'),{elastic:true,ms:320})
+ },{elastic:true,music:!empty,ms:820,returnTime:670})
+ if(!empty)control(855,'Pop the toast','↑',v=>move(toast,0,-104-v*114,v*16),()=>say('Somewhere in that little yellow kitchen, a piece of toast went completely cold.'),{elastic:true,ms:320})
  }
  if(page===3){
  let dad=person(222,441,'Dad',41,238,'reach'),kid=person(352,446,'Nell',8,165,'reach')
  let bike=part(360,488,212,125,'');bike.prop=5
  let bush=part(921,520,268,181,'');bush.prop=4
- control(552,'Ride downhill','➜',v=>{move(dad,222*Math.min(1,v*2),0,-9*S(v*19));move(kid,545*v,-51+40*v,-29*clamp((v-.78)*5));move(bike,513*v,0,32*clamp((v-.78)*5))},n=>say(n===1?'He did.|For six whole seconds, Nell was the fastest woman alive.|Then she was a bush.':'So they went back up.|Which is quite a large part of learning how to come down.'),{ms:2050})
- control(893,'Lift the bush','↑',v=>bush.style.transform='rotateX('+v*78+'deg)',()=>say('dYou all right?|cAgain!'))
+ control(552,'Ride downhill','➜',v=>{move(dad,222*Math.min(1,v*2),0,-9*S(v*19));move(kid,545*v,-51+40*v,-29*clamp((v-.78)*5));move(bike,513*v,0,32*clamp((v-.78)*5))},n=>say(n===1?'He did.|For six whole seconds, Nell was the fastest woman alive.|Then she was a bush.':'So they went back up.|Which is quite a large part of learning how to come down.'),{ms:1650,rail:[-270,275,252]})
+ control(893,'Lift the bush','↑',v=>bush.style.transform='rotateX('+v*78+'deg)',()=>say('dYou all right?|cAgain!'),{flap:bush})
  }
  if(page===4){
  let ball=part(600,204,110,110,'');ball.prop=15;ball.offset=true
  let n=person(299,468,'Nell',16,237,'reach'),a=person(901,464,'Arthur',17,252,'reach',-1)
 
+ const hearts=[0,1].map(i=>{
+  let art=line('M9 34L9 98','#c49651',3)+path('M33 59C-23 21 18 -11 33 14Z','#df5142',cream,2)
+  let heart=part(600,474+i,34,98,i?group('translate(34 0) scale(-1 1)',art):art)
+  heart.offset=heart.pinned=true
+  return heart
+ })
  let left=0,right=0
  function meet(){
    move(n,left*112,0,-6*left);move(a,-right*112,0,6*right)
    move(ball,0,-177,4*(right-left))
+   move(hearts[0],-241+112*left,-247);move(hearts[1],241-112*right,-247)
  }
  control(442,'Nell’s half of the heart','◐',v=>{left=v*3;meet()},null,{wheel:3})
  control(758,'Arthur’s half of the heart','◑',v=>{right=v*3;meet()},null,{wheel:3})
@@ -640,10 +657,10 @@ function scenes(){
  let record=part(962,387,118,118,'');record.prop=11
  let drawer=part(782,560,157,86,box(0,0,157,86,brown,9)+line('M26 40H112',cream,9)+oval(113,40,22,14,cream))
  let lid=part(782,563,157,86,'');lid.prop=10
- control(304,'Unpack the plant and grow a tomato','✿',v=>{move(tomato,0,0,0,.2+v*.8);flap.style.transform='rotateX('+(v*78)+'deg)'},()=>say('They grew one tomato.|They were enormously proud of it.'))
+ control(304,'Unpack the plant and grow a tomato','✿',v=>{move(tomato,0,0,0,.2+v*.8);flap.style.transform='rotateX('+(v*78)+'deg)'},()=>say('They grew one tomato.|They were enormously proud of it.'),{flap})
  control(510,'Play a record','♫',v=>{move(laundry,0,-26,720*v);move(a,-53*S(v*pi),0,15*S(v*4*pi));move(n,53*S(v*pi),0,-15*S(v*4*pi))},()=>say('aTruce?|nDepends.|aOn?|nWhich spoon?|In between the big things, there were thousands of little Tuesdays.|Tea. Teeth. Socks. Sleep.|Tea. Teeth. Socks. Sleep.|God, there were some lovely Tuesdays.'),{wheel:1,music:true,ms:2150})
- control(716,'Open the drawer','↧',v=>lid.style.transform='rotateX('+88*v+'deg)',()=>say('They had their first proper argument. About a spoon.|They had their second proper argument about the first proper argument.'))
- control(927,'Extend the sofa','↔',v=>{move(sofa,-125*v,0);move(record,38*v,-94*v,30*v)},()=>say('The sofa was a very good buy.|It was a very bad green.'))
+ control(716,'Open the drawer','↧',v=>lid.style.transform='rotateX('+88*v+'deg)',()=>say('They had their first proper argument. About a spoon.|They had their second proper argument about the first proper argument.'),{flap:lid})
+ control(927,'Extend the sofa','↔',v=>{move(sofa,-125*v,0);move(record,38*v,-94*v,30*v)},()=>say('The sofa was a very good buy.|It was a very bad green.'),{rail:[377,252,282]})
  }
  if(page===7){
  part(600,424,880,190,'').printed=crop('details',[0,234,480,342])
@@ -667,8 +684,8 @@ function scenes(){
  if(page===9){
  let n=person(524,446,'Nell',68,248,'reach'),o=person(682,480,'Olive',4,144,'reach'),a=person(927,410,'Arthur',69,183)
  move(a,0,0,24)
- let bug=part(231,543,32,32,dot(16,16,15,ink)+dot(16,18,12,red)+line('M16 8V30',ink,2)+dot(9,17,3,ink)+dot(23,21,3,ink))
- let paper=part(961,454,149,154,box(0,0,149,154,cream)+seq(9,i=>box(13,16+i*14,123,i?4:9,'#887459')))
+ part(231,543,32,32,dot(16,16,15,ink)+dot(16,18,12,red)+line('M16 8V30',ink,2)+dot(9,17,3,ink)+dot(23,21,3,ink))
+ let paper=part(961,475,149,154,box(0,0,149,154,cream)+seq(9,i=>box(13,16+i*14,123,i?4:9,'#887459')))
 
  control(242,'Granny’s dance','♫',v=>step(n,v,.82),null,{elastic:true,ms:1900,music:true})
  ;['Left foot','Right foot','Wiggle','Jump'].forEach((label,i)=>{
@@ -676,7 +693,7 @@ function scenes(){
    move(o,i<2?(i?1:-1)*51*v:0,i===3?-88*v:0,i===2?S(v*9)*17:i<2?(i?1:-1)*8*v:0)
    },null,{elastic:true,ms:400,returnTime:420})
  })
- control(967,'Lift the newspaper','☼',v=>{move(paper,0,-65*v,65*v);move(bug,36*S(2*pi*v),-40*(1-C(2*pi*v)),v*360)},null,{elastic:true})
+ control(967,'Lift the newspaper','☼',v=>paper.style.transform='rotateX('+82*v+'deg)',null,{flap:paper,limit:82})
  }
  if(page===10){
  part(590,346,900,237,'').printed=crop('details',[0,0,480,126])
@@ -689,6 +706,10 @@ function scenes(){
 // Each spread keeps its own puzzle state. Events come from completed mechanical strokes.
 function control(x,label,icon,update,response,options={}){
  let c={x:x-600,label,icon,update,response,...options,value:0,n:0,token:0}
+ c.red=x===600||label==='Granny’s dance'
+ c.travel=c.red?110:86
+ if(!c.x)c.x=c.wheel?-110:-64
+ if(c.flap)c.flap.flap=c
  building.controls.push(c);update(0)
 }
 const cues=[
@@ -802,47 +823,119 @@ const intros=['','In the beginning, there was a woman.|And the woman was furious
 function position(e,x,y,w,h){
  Object.assign(e.style,{left:(x-w/2)+'px',top:(y-h/2)+'px',width:w+'px',height:h+'px'})
 }
-function tab(g,c,x,y,s){
- let z=313+(c.wheel?0:c.value*57),i=s.controls.indexOf(c),r=52
- g.save();g.translate(x,y)
- g.fillStyle='#2e1214';g.beginPath();g.roundRect(-62,-32-(z-313)*.7,124,11,6);g.fill()
- g.shadowColor='#210915aa';g.shadowBlur=9;g.shadowOffsetY=6
- g.scale(1,.79)
- if(c.wheel){
- g.rotate(c.value*1.5*pi)
- g.beginPath();g.arc(0,0,r,0,2*pi)
- }else{g.beginPath();g.roundRect(-48,-34-(z-313)*.76,96,82+(z-313)*.76,15)}
- let complete=s.solved||s.page===5&&((i===2&&s.spoon)||(i===3&&s.record))
- g.fillStyle=gradient(g.createLinearGradient(-38,-40,48,55),...(c.wheel?['#419496','#154955']:['#e66542','#942735']));g.fill()
- g.shadowBlur=0;g.shadowOffsetY=0;g.lineWidth=3;g.strokeStyle='#ffce80';g.stroke()
- if(c.wheel){for(let j=0;j<20;j++){g.rotate(pi/10);g.fillStyle=cream;g.fillRect(-1,-47,3,j%5?5:9)}g.rotate(-c.value*1.5*pi)}
- g.textAlign='center';g.textBaseline='middle';g.fillStyle=cream;g.font='bold 43px Georgia';g.fillText(c.icon,0,6)
- if(complete){g.fillStyle='#ffda78';g.beginPath();g.arc(34,28,5,0,pi*2);g.fill()}
- g.restore()
+// Grips are prints on the stock, projected with the same leaf as the art.
+// Only their invisible, finger-sized hit regions live in screen coordinates.
+function gripPrint(c){
+ let wheel=c.wheel, size=wheel?184:86, h=wheel?184:232
+ let im=canvas(size*2,h*2),g=im.getContext('2d')
+ g.scale(2,2);g.translate(size/2,h/2)
+ g.lineWidth=2;g.strokeStyle='#78532e'
+ g.fillStyle=gradient(g.createLinearGradient(-size/2,0,size/2,0),'#af743e','#ffecc4','#fff4d8','#dfbd86')
+ g.beginPath()
+ if(wheel){
+  for(let i=0;i<120;i++){let a=2*pi*i/120,r=i%3?89:84;g.lineTo(r*C(a),r*S(a))}
+ }else{
+  g.moveTo(-26,-113);g.lineTo(26,-113);g.lineTo(26,53)
+  g.bezierCurveTo(26,62,41,59,41,76);g.arc(0,74,41,0,pi)
+  g.bezierCurveTo(-41,59,-26,62,-26,53)
+ }
+ g.closePath();g.fill();g.stroke();g.clip()
+ const ink=c.red?'#ac3226':'#29545a'
+ if(wheel){
+  g.fillStyle=ink
+  g.beginPath();g.arc(0,0,76,0,2*pi);g.fill()
+  for(let i=0;i<40;i++){
+   g.rotate(pi/20);g.fillStyle=i%5?'#ebd499':'#fff2c8';g.fillRect(-1.6,57,3,i%5?7:16)
+   if(!(i%5)){g.beginPath();g.arc(0,49,3,0,pi*2);g.fill()}
+  }
+  g.fillStyle='#ffdc87';g.beginPath();g.arc(0,65,6,0,2*pi);g.fill()
+ }else{
+  g.fillStyle=ink;g.fillRect(-22,-114,44,174)
+  g.beginPath();g.arc(0,74,36,0,2*pi);g.fill()
+  g.strokeStyle='#f8dd9c';g.lineWidth=1.6
+  for(let y=-85;y<40;y+=24){
+   g.beginPath();g.moveTo(-9,y);g.lineTo(0,y+7);g.lineTo(9,y);g.stroke()
+  }
+  g.fillStyle='#fff0c9';g.font='bold 34px Georgia';g.textAlign='center';g.textBaseline='middle'
+  g.fillText(c.icon,0,73)
+  for(let y of [94,98,102])g.fillRect(-10,y,20,1.3)
+ }
+ g.fillStyle=grain;g.globalAlpha=.72;g.fillRect(-100,-120,200,240)
+ return im
+}
+function mechanism(c,F,s){
+ const P=F.point,x=c.x,d=c.value,flat=F.lift
+ function strip(x1,z,x2,b,color,h=1){shape([P(x1,h,z),P(x2,h,z),P(x2,h,b),P(x1,h,b)],color)}
+ function disk(x,y,z,r,color){
+  shape(Array.from({length:28},(_,j)=>P(x+r*C(j*pi/14),y,z+r*S(j*pi/14))),color)
+ }
+ const im=c.rail?null:(c.ink??=gripPrint(c))
+ let center
+ if(c.rail){
+  const [a,b,z]=c.rail,u=mix(a,b,d*flat)
+  strip(Math.min(a,b)-18,z-9,Math.max(a,b)+18,z+10,'#c7a375')
+  strip(Math.min(a,b)-15,z-7,Math.max(a,b)+15,z+6,'#442219')
+  strip(u-16,z-35,u+16,z+8,'#efd09b',3)
+  disk(u,5,z+4,48,'#5d352577');disk(u,9,z,46,'#ffebbf')
+  disk(u,11,z,40,'#b13f2f')
+  for(let sign of [-1,1])
+  shape([P(u+5*sign,13,z-16),P(u+25*sign,13,z),P(u+5*sign,13,z+16)],'#ffedbc')
+  center=P(u,10,z)
+ }else if(c.wheel){
+  const z=320,theta=d*1.5*pi
+  disk(x,2,z,93,'#2c1423aa')
+  mesh(im,(u,v)=>{let l=(u-.5)*184,r=(v-.5)*184
+   return P(x+l*C(theta)-r*S(theta),5,z+l*S(theta)+r*C(theta))},4,4)
+  // Arched retaining bridge and metal split pin.
+  shape([P(x-105,8,z-25),P(x-93,8,z-92),P(x+93,8,z-92),P(x+105,8,z-25),P(x+32,8,z-16),P(x+15,8,z+16),P(x-15,8,z+16),P(x-32,8,z-16)],'#ecd0a0','#916539',1.5)
+  disk(x,10,z,14,'#5d3721');disk(x,12,z,11,'#cc8634');disk(x-2,14,z-2,6,'#ffdd8f')
+  center=P(x,9,z+26);c.axle=P(x,10,z)
+ }else{
+  let z=253,travel=d*c.travel*flat
+  if(c.red){
+   // The upper end emerges through a second slit at the dancer's feet.
+   // The uncut band between the two openings retains the moving strip.
+   const end=132+travel*.58
+   const anchor=({1:57,2:101,6:57,8:103,9:123,10:110})[s.page]
+   if(anchor){
+    strip(x-10,anchor,x+10,end,'#69351e',2)
+    strip(x-8,anchor,x+8,end,'#e1b572',3)
+    strip(x-22,anchor-3,x+22,anchor+3,'#582820',4)
+   }
+   strip(x-17,end,x+17,z-46,'#593621',2)
+   strip(x-15,end,x+15,z-46,'#a93221',3)
+   strip(x-11,end,x-9,z-46,'#efbe75',4)
+   strip(x+9,end,x+11,z-46,'#efbe75',4)
+   disk(x,6,end,15,'#8a321d');disk(x,7,end,9,'#ebac45');disk(x-2,8,end-2,4,'#ffe7a4')
+   strip(x-25,z-49,x+25,z-45,'#55321c',5)
+  }
+  strip(x-42,z-4,x+42,z+8,'#593724')
+  strip(x-38,z-3,x+38,z+3,'#201316',2)
+  // Feed the hidden end through a slit. Crop the print, never stretch it.
+  let start=(118-travel)/232
+  const map=(u,v)=>P(x+(u-.5)*86,3+6*v*v,z+v*(114+travel))
+  ctx.save();ctx.shadowColor='#220d18a8';ctx.shadowBlur=6;ctx.shadowOffsetY=5
+  shape([map(.2,0),map(.8,0),map(.8,.83),map(.2,.83)],'#553422aa')
+  ctx.restore()
+  mesh(im,map,2,4,0,1,start,1-start)
+  strip(x-39,z-4,x+39,z+1,'#eed5a9',5)
+  center=P(x,8,z+72+travel)
+ }
+ if(!turn){position(c.button,center[0],center[1],c.wheel?196:132,c.wheel?132:110)}
+}
+function flapLip(p,c){
+ const at=p.point
+ // A folded thumb lip belongs to the free edge and swings with it.
+ shape([at(.37,.14),at(.37,-.035),at(.43,-.13),at(.57,-.13),at(.63,-.035),at(.63,.14)],'#fff1ca','#78472c',2)
+ shape([at(.43,.025),at(.5,.086),at(.57,.025)],null,'#a43724',3)
+ if(turn)return
+ let corners=[at(0,-.16),at(1,-.16),at(0,1),at(1,1)]
+ let xs=corners.map(p=>p[0]),ys=corners.map(p=>p[1])
+ let l=Math.min(...xs),t=Math.min(...ys),w=Math.max(...xs)-l,h=Math.max(...ys)-t
+ position(c.button,l+w/2,t+h/2,Math.max(108,w),Math.max(98,h))
 }
 function handles(){
  if(!page){position(scene.forward,800,442,735,777);return}
- let cs=scene.controls
- for(let [i,c] of cs.entries()){
- let z=313+(c.wheel?0:c.value*57),p=project(c.x,18,z)
- let x=p[0],y=p[1],r=52
- position(c.button,x,y,145,116)
- tab(ctx,c,x,y,scene)
- }
- if(page===9&&scene.beat){
- for(let q=1;q<=4;q++){
- let p=project((q-2.5)*42,232,114)
- ctx.fillStyle=scene.solved||q<scene.beat?foil:'#613f32'
- ctx.font='bold 34px Georgia';ctx.textAlign='center';ctx.fillText(['','←','→','∿','↑'][q],p[0],p[1])
- }
- }
- if(page===4){
- cs.forEach((c,i)=>{
- let x=project((i?1:-1)*(224-336*c.value),311,103)
- ctx.save();ctx.translate(x[0],x[1]);ctx.scale(i?-1:1,1);ctx.fillStyle='#ff9870';ctx.strokeStyle=cream;ctx.lineWidth=3
- let a=new Path2D('M0 26 C-56 -12 -15 -44 0 -19Z');ctx.fill(a);ctx.stroke(a);ctx.restore()
- })
- }
  for(let side of [-1,1]){
  let e=side<0?scene.back:scene.forward,p=project(539*side,13,300)
  position(e,p[0],p[1],156,144)
@@ -857,10 +950,37 @@ function hit(label,begin){
  e.onkeydown=ev=>{if(['Enter',' '].includes(ev.key)&&!turning&&!active){ev.preventDefault();unlock();clearHint();begin({clientX:0,clientY:0}).up(true)}}
  return e
 }
+// A critically damped return, interrupted immediately by another grab.
+function retract(c,amount,set,id){
+ const owner=scene,then=performance.now(),duration=c.returnTime||580
+ function tick(now){
+  if(owner!==scene||id!==c.token)return
+  let t=Math.max(0,(now-then)/duration)
+  set(t>=1?0:amount*(1+7*t)*Math.exp(-7*t))
+  if(t<1)requestAnimationFrame(tick)
+  else fx(.07,480)
+ }
+ requestAnimationFrame(tick)
+}
 function stroke(c,ev){
- let p=page,start=c.elastic?0:c.value,id=++c.token,rect=c.button.getBoundingClientRect()
- const angle=ev=>Math.atan2(ev.clientY-rect.y-rect.height/2,ev.clientX-rect.x-rect.width/2)
- let prev=angle(ev),acc=0
+ let p=page,start=c.value,id=++c.token
+ const angle=ev=>{
+  let x=ev.clientX-innerWidth/2,y=ev.clientY-innerHeight/2
+  return Math.atan2((y/scale+450-c.axle[1])/.64,x/scale+800-c.axle[0])
+ }
+ let prev=c.wheel?angle(ev):0,acc=0
+ const axis=c.rail?0:1
+ let range=c.rail?project(c.rail[1],8,c.rail[2])[0]-project(c.rail[0],8,c.rail[2])[0]:
+  c.flap?1:project(c.x,8,325+c.travel)[1]-project(c.x,8,325)[1]
+ let highest=start
+ // Invert the projected lip path so the free edge tracks the fingertip
+ // instead of treating a drag as an arbitrary percentage.
+ let lip
+ if(c.flap){
+  let e=c.flap,h=e.h*1.04
+  const limit=(c.limit??(e.prop===10?88:78))*D
+  lip=v=>project(e.x,11+h*C(limit*v),e.z+h*S(limit*v))[1]
+ }
  const i=scene.controls.indexOf(c)
  let blocked=!scene.solved&&((page===3&&((i===1&&!scene.beat)||(i===0&&scene.beat===1)))||
  (page===8&&i===1&&!scene.beat)||(page===6&&i===2&&!scene.beat))
@@ -869,15 +989,22 @@ function stroke(c,ev){
  if(id!==c.token||p!==page)return
  let old=c.value;c.value=clamp(v)
  let ticks=c.wheel||4,k=Math.round(c.value*ticks)
- if(Math.round(old*ticks)!==k){fx(.07,520);if(c.music&&k>0)fx(.29,[260,330,294,392,523][k],true)}
+ if(Math.round(old*ticks)!==k){fx(.07,c.wheel?520:1150);if(c.music&&k>0)fx(.29,[260,330,294,392,523][k],true)}
  if(!(page===5&&i===1&&(!scene.spoon||!scene.record)))c.update(c.value)
  requestDraw()
  }
  return {drag(dx,dy,event){
  if(c.wheel){
  let a=angle(event);acc+=Math.atan2(S(a-prev),C(a-prev));prev=a;set(start+(Math.abs(acc)>.18?acc/4.7:dx/420))
- }else set(start+dy/85)
- },cancel(){set(c.wheel?(c.notch||0)/c.wheel:start)},up(tap){
+ }else {
+  if(lip){
+   let target=lip(start)+dy,lo=0,hi=1
+   for(let j=0;j<12;j++){let v=(lo+hi)/2;if(lip(v)<target)lo=v;else hi=v}
+   set((lo+hi)/2)
+  }else set(start+(axis?dy:dx)/range)
+  highest=Math.max(highest,c.value)
+ }
+ },cancel(){set(c.elastic?0:c.wheel?(c.notch||0)/c.wheel:start)},up(tap){
  let v=c.value
  let to
  if(c.wheel){
@@ -885,31 +1012,35 @@ function stroke(c,ev){
   c.notch=tap?(notch+1)%(stops+1):Math.round(v*stops)
   to=c.notch/stops
  }else to=tap?(c.elastic?1:start>.5?0:1):c.elastic?v:Math.round(v)
-  tween(tap?(c.ms||630):160,t=>set(mix(v,to,t)),()=>{
+  function settle(){
  if(id!==c.token||turning)return
- if(tap||Math.abs(start-to)>.01){
+ if(tap||(!c.elastic&&Math.abs(start-to)>.01)||(c.elastic&&highest>=.78&&highest>start+.02)){
   // Let the current spoken line finish, then follow the reader's action.
   if(scene.intro&&c===target()&&page!==7&&page!==11&&page!==10&&page!==4&&page!==5&&to>.77){
    queue.length=0;scene.intro=false
   }
-  finishStroke(c,to)
+  finishStroke(c,c.elastic&&!tap?highest:to)
  }
- if(c.elastic)tween(c.launch?930:c.returnTime||650,t=>{if(id===c.token){set(to*(1-t));if(c.launch)c.launch(to,t)}})
- })
+ if(c.elastic&&to>0)retract(c,to,set,id)
+ }
+ if(!tap&&c.elastic)settle()
+ else tween(tap?(c.ms||630):200,t=>set(mix(v,to,t)),settle)
  }}
 }
 let unlocked=0
 function flip(back){
  let dest=back?page-1:(page+1)%12
  if(!back&&!scene.solved)return {drag(){},up:hint,cancel(){}}
- scene.print=null;let next=create(dest);if(dest&&dest<=unlocked)next.solved=true
- let dir=back||page===11?-1:1,v=0
+ let next=create(dest);if(dest&&dest<=unlocked)next.solved=true
+ let dir=back?-1:1,v=0
  function set(x){v=clamp(x);turn={next,value:v,back:back||page===11};requestDraw()}
  return {drag(dx){set((page===11&&!back?Math.abs(dx):-dir*dx)/720)},cancel(){turn=null;requestDraw()},up(tap){
- let from=v,end=tap||v>.3?1:0;turning=true
+ let from=v,end=tap||v>.3?1:0
+ if(!end&&from===0){turn=null;requestDraw();return}
+ turning=true
  if(end&&!(page===11&&!back))silence()
  fx(.76,1200)
- tween(1580*(Math.abs(end-v)+.13),t=>set(mix(from,end,Math.asin(2*t-1)/pi+.5)),()=>{
+ tween(1350*(Math.abs(end-v)+.09),t=>set(mix(from,end,t)),()=>{
  turn=null;turning=false
  if(end){if(scene.solved)unlocked=Math.max(page,unlocked);if(!dest&&!back)unlocked=0;start(next,!dest&&!back)}
  requestDraw()
@@ -917,9 +1048,11 @@ function flip(back){
  }}
 }
 function start(s,ending=false){
- s.print=null
  if(!ending)silence();scene=s;page=s.page;B.replaceChildren();B.dataset.page=page;B.dataset.painted=''
- for(let c of s.controls)c.button=hit(c.label,ev=>stroke(c,ev))
+ for(let c of s.controls){
+ c.button=hit(c.label,ev=>stroke(c,ev))
+ c.button.style.cursor=c.rail?'ew-resize':c.wheel?'grab':'ns-resize'
+ }
  if(page)s.back=hit('Previous page',()=>flip(true))
  s.forward=hit(page?page===11?'Close the book':'Next page':'Open One More Time',()=>flip(false))
  s.forward.disabled=s.forward.hidden=!s.solved
